@@ -1,0 +1,25 @@
+# Secrets (generated locally; see .env.example)
+.env
+
+# Documents dropped into the inbox for folder sources (keep the README)
+data/inbox/*
+!data/inbox/README.md
+
+# Backups (database dumps and copies of the original files)
+backups/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local working notes, never published
+docs/superpowers/
+.superpowers/

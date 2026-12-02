@@ -1,0 +1,14 @@
+{
+  "_about": "Updates that can't be installed yet (change 0030). check-versions.mjs reports a release at or above 'below' as held, with the reason, instead of proposing it. Remove an entry once the blocker is gone (check it with every version check).",
+  "numpy": {
+    "file": "guard/requirements.txt",
+    "below": "2.5",
+    "reason": "presidio-analyzer 2.2.366 requires numpy<2.5.0",
+    "since": "2026-11-16"
+  },
+  "python": {
+    "below": "3.15",
+    "reason": "guard only: numpy 2.4.6 (held) has no Python 3.15 wheel; the admin image is on 3.15",
+    "since": "2026-11-30"
+  }
+}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Chunking strategies{% endblock %}
+{% block content %}
+<div class="row-actions" style="justify-content: space-between">
+  <div>
+    <h1>Chunking strategies</h1>
+    <p class="lead">Reusable chunking settings. A document uses its source's override if set, otherwise its knowledge base's strategy, otherwise the default.</p>
+  </div>
+  <div class="row-actions">
+    <a role="button" class="outline small" href="/preview">Preview and compare</a>
+    <a role="button" class="small" href="/strategies/new">New strategy</a>
+  </div>
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Method</th><th>Key settings</th><th>Scope</th><th>Used by</th><th>Active chunks</th><th></th></tr></thead>
+  <tbody>
+  {% for s in rows %}
+    <tr>
+      <td><a href="/strategies/{{ s.id }}"><strong>{{ s.name }}</strong></a>{% if s.is_default %} <span class="chip ok">default</span>{% endif %}
+        <div class="muted">{{ s.description or "" }}</div></td>
+      <td><span class="chip">{{ s.method }}</span></td>
+      <td>{% for k, v in s.params.items() %}{% if k not in ("separators", "question_pattern") %}<span class="chip">{{ k }}={{ v }}</span>{% endif %}{% endfor %}</td>
+      <td>{% if s.is_global %}<span class="chip">global</span>{% else %}<span class="chip warn">this tenant</span>{% endif %}</td>
+      <td>{{ s.kb_count }} KB · {{ s.source_count }} source</td>
+      <td>{{ s.chunk_count }}</td>
+      <td class="row-actions">
+        <a href="/preview?strategy_id={{ s.id }}">Preview</a>
+        <a href="/strategies/new?clone={{ s.id }}">Clone</a>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block title %}{{ ds.name }} · Evaluations{% endblock %}
+{% block content %}
+<p><a href="/evals">← Evaluations</a></p>
+<h1>{{ ds.name }}</h1>
+<p class="lead">{{ ds.description or "" }} Knowledge base: <strong>{{ ds.kb_name }}</strong> · {{ cases|length }} case(s).</p>
+
+<form method="post" action="/evals/{{ ds.id }}/run" class="row-actions">
+  <input name="label" placeholder="Run label, e.g. after chunking change" style="max-width:24rem;margin:0">
+  <button type="submit" {% if not cases %}disabled{% endif %}>Run all cases</button>
+  <a href="/evals/{{ ds.id }}/export">Export JSON</a>
+</form>
+
+<form method="post" action="/evals/{{ ds.id }}/settings" class="row-actions">
+  <label><input type="checkbox" name="nightly" {% if ds.nightly %}checked{% endif %}>
+    Run nightly (after {{ nightly_at }}; regressions against the previous run are flagged)</label>
+  <label><input type="checkbox" name="collect_feedback" {% if ds.collect_feedback %}checked{% endif %}>
+    Turn 👎 feedback on <strong>{{ ds.kb_name }}</strong> answers into drafts here</label>
+  <button type="submit" class="small secondary">Save</button>
+</form>
+
+<h2>Runs</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Run</th><th>Status</th><th>Passed</th><th>Retrieval hit</th><th>MRR</th><th>Facts</th><th>Privacy</th><th>p50 latency</th><th>Started</th></tr></thead>
+  <tbody>
+  {% for r in runs %}{% set s = r.summary or {} %}
+  <tr>
+    <td><a href="/evals/runs/{{ r.id }}">{{ r.label }}</a><div class="muted">{{ r.started_by or "" }}</div></td>
+    <td>{% if r.status == "succeeded" %}<span class="chip ok">done</span>{% elif r.status == "failed" %}<span class="chip bad">failed</span>{% else %}<span class="chip warn">running</span>{% endif %}</td>
+    <td>{% if s.cases %}<strong>{{ s.passed }}/{{ s.cases }}</strong>{% endif %}</td>
+    <td>{{ s.retrieval_hit if s.retrieval_hit is not none else "" }}</td>
+    <td>{{ s.mrr if s.mrr is not none else "" }}</td>
+    <td>{{ s.facts_score if s.facts_score is not none else "" }}</td>
+    <td>{{ s.privacy if s.privacy is not none else "" }}</td>
+    <td>{{ "%.1f s"|format(s.latency_p50_ms / 1000) if s.latency_p50_ms else "" }}</td>
+    <td class="muted">{{ r.started_at.strftime("%Y-%m-%d %H:%M") }}</td>
+  </tr>
+  {% else %}<tr><td colspan="9" class="muted">Not run yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Cases</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Category</th><th>Question</th><th>Checks</th><th></th></tr></thead>
+  <tbody>
+  {% for c in cases %}
+  <tr>
+    <td><span class="chip">{{ c.category }}</span></td>
+    <td>{{ c.question }}{% if c.asked_as != "public" %}<div class="muted">asked as {{ c.asked_as }}</div>{% endif %}
+      {% if c.notes %}<div class="muted">{{ c.notes }}</div>{% endif %}</td>
+    <td class="muted">
+      {% if c.expected_files %}finds {{ c.expected_files|join(", ") }}<br>{% endif %}
+      {% if c.must_include %}includes {{ c.must_include|length }} fact(s)<br>{% endif %}
+      {% if c.must_not_include %}must not show {{ c.must_not_include|length }} item(s)<br>{% endif %}
+      {% if c.should_refuse %}should say it isn't covered<br>{% endif %}
+      {% if c.expected_privacy %}privacy: {{ c.expected_privacy }}<br>{% endif %}
+      {% if c.expect_flagged is not none %}guard {{ "flags" if c.expect_flagged else "doesn't flag" }} it{% endif %}
+    </td>
+    <td><form method="post" action="/evals/{{ ds.id }}/cases/{{ c.id }}/delete"><button class="small secondary" type="submit">Remove</button></form></td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No cases yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2 id="drafts">Draft cases from documents</h2>
+<p class="muted">Picks passages from ordinary documents (never confidential or restricted ones, never wiki pages)
+that no case covers yet, and asks the model for a question each passage answers plus 1–2 facts copied from it.
+Drafts don't count until you approve them; check that the question is one people would ask and that the facts
+really answer it.</p>
+<form method="post" action="/evals/{{ ds.id }}/draft" class="row-actions">
+  <input type="number" name="n" value="10" min="1" max="25" style="max-width:6rem;margin:0" aria-label="How many">
+  <button type="submit" class="small">Draft cases</button>
+</form>
+{% if drafts %}
+<form method="post" id="drafts-form">
+<div class="table-wrap">
+<table>
+  <thead><tr><th><input type="checkbox" aria-label="Select all drafts" onclick="document.querySelectorAll('.draft-tick').forEach(c => c.checked = this.checked)"></th>
+    <th>Question</th><th>Must include</th><th>Expected file</th></tr></thead>
+  <tbody>
+  {% for c in drafts %}
+  <tr>
+    <td><input type="checkbox" class="draft-tick" name="case_ids" value="{{ c.id }}" aria-label="Select draft"></td>
+    <td>{% if 'feedback' in c.tags %}<span class="chip warn">👎 feedback</span> {% endif %}{{ c.question }}
+      <div class="muted">{% if c.asked_as != "public" %}asked as {{ c.asked_as }} · {% endif %}{{ c.notes or "" }}</div></td>
+    <td>{{ c.must_include|join(" · ") }}</td>
+    <td class="muted">{{ c.expected_files|join(", ") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="row-actions">
+  <button type="submit" class="small" formaction="/evals/{{ ds.id }}/drafts/approve">Approve ticked</button>
+  <button type="submit" class="small secondary" formaction="/evals/{{ ds.id }}/drafts/discard">Discard ticked</button>
+</div>
+</form>
+{% for c in drafts %}{% set has_checks = c.expected_files or c.must_include or c.must_not_include or c.should_refuse
+                                          or c.expected_privacy or c.expect_flagged is not none %}
+<details {% if not has_checks %}open{% endif %}>
+  <summary>{{ "Edit checks" if has_checks else "Add checks (needed before approval)" }}: {{ c.question[:90] }}</summary>
+  {% if c.source_message_id %}<p class="muted">The answer that got 👎 is in the chat history of {{ c.asked_as }}
+    (message <code>{{ c.source_message_id|string|truncate(8, True, "") }}</code>).</p>{% endif %}
+  <form method="post" action="/evals/{{ ds.id }}/cases/{{ c.id }}/edit">
+    <div class="grid">
+      <label>Expected files (one per line) <textarea name="expected_files" rows="2">{{ c.expected_files|join("\n") }}</textarea></label>
+      <label>Must include (one per line; <code>nine|9</code> accepts either) <textarea name="must_include" rows="2">{{ c.must_include|join("\n") }}</textarea></label>
+      <label>Must not include <textarea name="must_not_include" rows="2">{{ c.must_not_include|join("\n") }}</textarea></label>
+    </div>
+    <div class="grid">
+      <label>Privacy
+        <select name="expected_privacy">{% for v, t in [("", "don't check"), ("standard", "standard"), ("local_only", "local only")] %}
+          <option value="{{ v }}" {% if (c.expected_privacy or "") == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+      <label>Guard
+        <select name="expect_flagged">{% set f = "" if c.expect_flagged is none else ("yes" if c.expect_flagged else "no") %}
+          {% for v, t in [("", "don't check"), ("yes", "should flag"), ("no", "should not flag")] %}
+          <option value="{{ v }}" {% if f == v %}selected{% endif %}>{{ t }}</option>{% endfor %}</select></label>
+    </div>
+    <label><input type="checkbox" name="should_refuse" {% if c.should_refuse %}checked{% endif %}> The documents don't answer this; it should say so</label>
+    <button type="submit" class="small">Save checks</button>
+  </form>
+</details>
+{% endfor %}
+{% endif %}
+
+<details>
+  <summary>Add a case</summary>
+  <form method="post" action="/evals/{{ ds.id }}/cases">
+    <label>Question <input name="question" required></label>
+    <div class="grid">
+      <label>Category <input name="category" value="facts"></label>
+      <label>Asked as <input name="asked_as" value="public" title="A principal key, e.g. user:asha or group:governors; public = a user with no groups"></label>
+      <label>Privacy
+        <select name="expected_privacy"><option value="">don't check</option><option value="standard">standard</option><option value="local_only">local only</option></select></label>
+      <label>Guard
+        <select name="expect_flagged"><option value="">don't check</option><option value="yes">should flag</option><option value="no">should not flag</option></select></label>
+    </div>
+    <div class="grid">
+      <label>Expected files (one per line) <textarea name="expected_files" rows="2"></textarea></label>
+      <label>Must include (one per line; <code>nine|9</code> accepts either) <textarea name="must_include" rows="2"></textarea></label>
+      <label>Must not include (one per line) <textarea name="must_not_include" rows="2"></textarea></label>
+    </div>
+    <label><input type="checkbox" name="should_refuse"> The documents don't answer this; it should say so</label>
+    <label>Notes <input name="notes"></label>
+    <button type="submit">Add case</button>
+  </form>
+</details>
+
+<details>
+  <summary>Import cases (JSON)</summary>
+  <form method="post" action="/evals/{{ ds.id }}/import">
+    <textarea name="cases_json" rows="12" required placeholder="{{ example }}"></textarea>
+    <label><input type="checkbox" name="replace"> Replace the current cases (old results stay readable)</label>
+    <button type="submit">Import</button>
+  </form>
+  <p class="muted">Fields: question, category, asked_as, expected_files, must_include, must_not_include, should_refuse,
+    expected_privacy (standard | local_only), expect_flagged, expected_answer, tags, notes.</p>
+</details>
+{% endblock %}

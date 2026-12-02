@@ -1,0 +1,326 @@
+{% extends "base.html" %}
+{% block title %}{{ kb.name }}{% endblock %}
+{% block content %}
+{% from "_acl_picker.html" import acl_picker %}
+<p><a href="/kbs">← Knowledge bases</a></p>
+<div class="row-actions" style="justify-content: space-between">
+  <div>
+    <h1>{{ kb.name }}</h1>
+    <p class="lead"><code>{{ kb.slug }}</code> · config version {{ cfgver }} (Redis) · id <code>{{ kb.id }}</code></p>
+  </div>
+  <div class="row-actions">
+    <a role="button" class="small outline" href="/kbs/{{ kb.id }}/graph">Knowledge graph and wiki</a>
+    <form method="post" action="/kbs/{{ kb.id }}/rechunk" onsubmit="return confirm('Queue a re-chunk job for every document in this knowledge base?')">
+      <button type="submit" class="small outline">Re-chunk all documents</button>
+    </form>
+  </div>
+</div>
+
+<div class="two-col">
+<section>
+  <h2>Upload documents</h2>
+  <form method="post" action="/kbs/{{ kb.id }}/upload" enctype="multipart/form-data" id="upload-form">
+    <fieldset class="inline-grid">
+      <label>Files (or .zip archives)
+        <input type="file" id="pick-files" multiple>
+      </label>
+      <label>…or a whole folder
+        <input type="file" id="pick-folder" webkitdirectory directory multiple>
+      </label>
+    </fieldset>
+    <p class="muted" id="upload-picked">Folders keep their structure (e.g. <code>minutes/2025/MOM_may.docx</code>). A .zip is unpacked the same way. Up to 1,000 files per upload; for bigger folders use a .zip or a folder source below.</p>
+    <fieldset class="inline-grid">
+      <label>Put under folder <input name="folder" placeholder="optional, e.g. policies/2026"></label>
+      <label><input type="checkbox" name="unzip" checked> Unpack .zip files</label>
+    </fieldset>
+    <fieldset class="inline-grid">
+      <label>Permissions {{ acl_picker("acl", principal_keys, [], "Source default") }}<small>Nothing ticked uses the source default.</small></label>
+      <label>Tags <input name="tags" placeholder="policy, 2026"></label>
+      <label>Classification
+        <select name="classification">
+          <option value="public">public</option>
+          <option value="internal" selected>internal</option>
+          <option value="confidential">confidential (local embeddings only)</option>
+          <option value="restricted">restricted (local embeddings only)</option>
+        </select>
+      </label>
+    </fieldset>
+    <button type="submit" id="upload-button">Upload and process</button>
+    <small class="muted">Re-uploading a file at the same path creates a new version. Identical content is skipped.</small>
+  </form>
+  <script>
+    (() => {
+      const form = document.getElementById("upload-form");
+      const pickers = [document.getElementById("pick-files"), document.getElementById("pick-folder")];
+      const label = document.getElementById("upload-picked");
+      const chosen = () => pickers.flatMap(p => Array.from(p.files));
+      pickers.forEach(p => p.addEventListener("change", () => {
+        const files = chosen();
+        const mb = files.reduce((s, f) => s + f.size, 0) / 1048576;
+        label.textContent = `${files.length} file(s) selected, ${mb.toFixed(1)} MB.`;
+      }));
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const files = chosen();
+        if (!files.length) { alert("Choose files or a folder first."); return; }
+        const data = new FormData();
+        for (const [k, v] of new FormData(form).entries()) if (!(v instanceof File)) data.append(k, v);
+        if (!form.querySelector("[name=unzip]").checked) data.delete("unzip");
+        for (const f of files) { data.append("files", f); data.append("paths", f.webkitRelativePath || f.name); }
+        const button = document.getElementById("upload-button");
+        button.disabled = true; button.textContent = `Uploading ${files.length} file(s)…`;
+        try {
+          const resp = await fetch(form.action, { method: "POST", body: data });
+          window.location = resp.url;
+        } catch (err) {
+          button.disabled = false; button.textContent = "Upload and process";
+          alert("Upload failed: " + err);
+        }
+      });
+    })();
+  </script>
+</section>
+<section>
+  <h2>Settings</h2>
+  <form method="post" action="/kbs/{{ kb.id }}">
+    <fieldset class="inline-grid">
+      <label>Name <input name="name" value="{{ kb.name }}" required></label>
+      <label>Primary embedding model
+        <select name="embedding_model_id">
+          {% for m in models %}<option value="{{ m.id }}" {% if m.id == kb.embedding_model_id %}selected{% endif %} {% if m.status == "retired" %}disabled{% endif %}>{{ m.name }} ({{ m.dimensions }}d){% if m.status == "retired" %}, retired{% endif %}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Fallback embedding model
+        <select name="fallback_embedding_model_id">
+          <option value="">(none)</option>
+          {% for m in models %}<option value="{{ m.id }}" {% if m.id == kb.fallback_embedding_model_id %}selected{% endif %} {% if m.status == "retired" %}disabled{% endif %}>{{ m.name }} ({{ m.dimensions }}d)</option>{% endfor %}
+        </select>
+        <small>Every chunk is embedded with both; search switches to this one if the primary fails.</small>
+      </label>
+      <label>Chunking strategy
+        <select name="chunking_strategy_id">
+          <option value="">(use the default)</option>
+          {% for s in strategies %}<option value="{{ s.id }}" {% if s.id == (kb.chunking_strategy_id|string) %}selected{% endif %}>{{ s.name }} ({{ s.method }})</option>{% endfor %}
+        </select>
+      </label>
+    </fieldset>
+    <label>Description <input name="description" value="{{ kb.description or '' }}"></label>
+    <label>About these documents
+      <textarea name="about" rows="3" maxlength="{{ about_max }}" placeholder="Example Society Inc. (also called the Corporation or the Society).">{{ about }}</textarea>
+      <small>Name the organisation and what the documents call it; put abbreviations and definitions in the glossary. It is added to every passage's keyword index
+        and read by the answer model, and by the reranker when a question names the organisation, so a passage that only says "the Corporation" is found by a
+        question that names the organisation. It goes to the same models as the passages, so keep confidential facts
+        out of it. Changes take effect at once (no re-embedding, unless <code>about_in_vectors</code> is on). At most {{ about_max }} characters.</small>
+    </label>
+    <label>Cloud models may see
+      <select name="cloud">
+        <option value="public_internal" {% if cloud == "public_internal" %}selected{% endif %}>public and internal content (confidential and restricted stay local)</option>
+        <option value="public" {% if cloud == "public" %}selected{% endif %}>public content only (internal stays local too)</option>
+        <option value="none" {% if cloud == "none" %}selected{% endif %}>nothing: questions, documents and answers all stay on this machine</option>
+      </select>
+      <small>Local models are slower and less capable, but nothing leaves the machine. "Nothing" also keeps the
+        question itself local (rewrite and search) and needs a local embedding model. Change this before
+        uploading; documents already embedded with a cloud model keep those vectors until re-embedded.</small>
+    </label>
+    <label><input type="checkbox" name="mcp_enabled" {% if mcp_enabled %}checked{% endif %}> Available to AI tools over MCP (public-access internal documents only)
+      <small>AI tools such as Claude Code, Cursor and Claude Desktop can search and ask this knowledge base at
+        <code>/mcp</code> with an API key. Their own models (usually cloud models) read the results, so they see only
+        documents shared with everyone whose classification cloud models may read (above): never confidential or
+        restricted, nothing at all if cloud models may see nothing, and no knowledge graph. See Help → API.</small>
+    </label>
+    <label>Retrieval and wiki configuration (JSON)
+      <textarea name="config" class="code" rows="8" spellcheck="false">{{ config_json }}</textarea>
+    </label>
+    <button type="submit">Save settings</button>
+  </form>
+</section>
+</div>
+
+<h2 id="indexing">Indexing</h2>
+<p>
+  {% if indexing.complete %}<span class="chip ok">Complete</span>
+  {% else %}<span class="chip warn">In progress</span>{% endif %}
+  {% for m in indexing.models %}<span class="chip">{{ m.name }}: {{ "{:,}".format(m.done) }} of {{ "{:,}".format(m.expected) }} passages</span>{% endfor %}
+  {% if indexing.open %}<span class="chip warn">{{ indexing.open }} job(s) waiting or running</span>{% endif %}
+  {% if indexing.failed %}<span class="chip bad">{{ indexing.failed }} failed</span>{% endif %}
+  <br><small class="muted">Last passage indexed:
+    {{ indexing.last.strftime("%Y-%m-%d %H:%M:%S") ~ " UTC" if indexing.last else "never" }}
+    · <a href="/jobs?kb={{ kb.id }}">Jobs for this knowledge base</a>
+    {% if indexing.failed %}· <a href="/jobs?kb={{ kb.id }}&amp;status=failed">failed jobs</a>{% endif %}</small>
+</p>
+
+<h2>Sources</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Kind</th><th>Default permissions</th><th>Sync</th><th>Chunking override</th><th>Documents</th><th></th></tr></thead>
+  <tbody>
+  {% for s in sources %}
+  <tr>
+    <td><strong>{{ s.name }}</strong>
+      {% if s.kind == "filesystem" %}<div class="muted">folder: <code>{{ (s.config or {}).get("path", "") or "." }}</code>{% if s.sync_mode == "scheduled" %}, every {{ (s.config or {}).get("interval_minutes", 60) }} min{% endif %}</div>{% endif %}
+      {% if s.sync_cursor and s.kind == "filesystem" %}<div class="muted">last sync: {{ s.sync_cursor.get("stored", 0) }} new/changed, {{ s.sync_cursor.get("unchanged", 0) }} unchanged, {% if s.sync_cursor.get("duplicate") %}{{ s.sync_cursor.get("duplicate") }} duplicates skipped, {% endif %}{{ s.sync_cursor.get("deleted", 0) }} removed{% if s.sync_cursor.get("failed") %}, {{ s.sync_cursor.get("failed") }} failed{% endif %}</div>{% endif %}
+      {% if s.kind == "web" %}{% set c = s.config or {} %}<div class="muted">site: <code>{{ c.get("start_url", "") }}</code>, up to {{ c.get("max_pages", 200) }} pages{% if s.sync_mode == "scheduled" %}, every {{ c.get("interval_minutes", 1440) }} min{% endif %}</div>{% endif %}
+      {% if s.sync_cursor and s.kind == "web" %}{% set sc = s.sync_cursor %}<div class="muted">last sync{% if sc.get("site") %} of {{ sc.get("site") }}{% endif %}: {{ sc.get("read", 0) }} pages read, {{ sc.get("stored", 0) }} new/changed, {{ sc.get("unchanged", 0) }} unchanged, {{ sc.get("deleted", 0) }} removed{% if sc.get("skipped") %}, {{ sc.get("skipped") }} skipped{% endif %}{% if sc.get("failed") %}, {{ sc.get("failed") }} failed{% endif %}
+        {% if sc.get("healthy") == false %}<div class="chip warn">Nothing removed: {{ sc.get("reason") or "the crawl wasn't complete" }}</div>{% endif %}</div>{% endif %}
+      {% if s.kind in ("web", "filesystem") %}
+      <details class="inline"><summary>Settings</summary>
+        <form method="post" action="/sources/{{ s.id }}/settings">
+          <label>Sync <select name="sync_mode"><option value="manual" {% if s.sync_mode == "manual" %}selected{% endif %}>manual (Sync now only)</option>
+            <option value="scheduled" {% if s.sync_mode == "scheduled" %}selected{% endif %}>scheduled (every interval_minutes)</option></select></label>
+          <label>Settings (JSON) <textarea name="config" class="code" rows="4" spellcheck="false">{{ (s.config or {}) | tojson(indent=2) }}</textarea></label>
+          <button class="small" type="submit">Save</button>
+          {% if s.kind == "web" %}<small class="muted"><code>start_url</code>, <code>max_pages</code> (up to 2,000), <code>interval_minutes</code> (default 1,440: once a day), <code>delay_seconds</code>, <code>classification</code>.</small>{% endif %}
+        </form>
+      </details>
+      {% endif %}
+      {% if s.last_error %}<div class="chip bad">{{ s.last_error[:300] }}</div>{% endif %}</td>
+    <td><span class="chip">{{ s.kind }}</span></td>
+    <td>{% for a in s.default_acl %}<span class="chip">{{ a }}</span>{% else %}<span class="muted">public</span>{% endfor %}
+      {% if s.kind != "wiki" %}
+      <details class="inline"><summary>Edit</summary>
+        <form method="post" action="/sources/{{ s.id }}/acl">
+          <label>Default permissions {{ acl_picker("default_acl", principal_keys, s.default_acl) }}</label>
+          <label><input type="checkbox" name="apply_existing"> Also set them on this source's existing documents</label>
+          <button class="small" type="submit">Save</button>
+          <small class="muted">New documents from this source get these permissions. Without the tick, existing
+            documents keep theirs.</small>
+        </form>
+      </details>
+      {% endif %}</td>
+    <td>{{ s.sync_mode }}{% if s.sync_schedule %} <code>{{ s.sync_schedule }}</code>{% endif %}
+      <div class="muted">{{ s.last_synced_at.strftime("%Y-%m-%d %H:%M") if s.last_synced_at else "never synced" }}</div></td>
+    <td>
+      <form method="post" action="/sources/{{ s.id }}/strategy" class="row-actions">
+        <select name="chunking_strategy_id" onchange="this.form.submit()" aria-label="Chunking override for {{ s.name }}" style="margin:0">
+          <option value="">(inherit from knowledge base)</option>
+          {% for st in strategies %}<option value="{{ st.id }}" {% if st.id == (s.chunking_strategy_id|string) %}selected{% endif %}>{{ st.name }}</option>{% endfor %}
+        </select>
+      </form>
+    </td>
+    <td>{{ s.documents }}</td>
+    <td>{% if s.kind not in ("upload", "wiki") %}<form method="post" action="/sources/{{ s.id }}/sync"><button class="small outline" type="submit">Sync now</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<details>
+  <summary role="button" class="outline">Add a source</summary>
+  <form method="post" action="/kbs/{{ kb.id }}/sources">
+    <fieldset class="inline-grid">
+      <label>Name <input name="name" required placeholder="HR SharePoint"></label>
+      <label>Kind <select name="kind" id="source-kind">{% for k in KINDS %}<option value="{{ k }}">{{ "filesystem (folder on this PC)" if k == "filesystem" else k }}</option>{% endfor %}</select></label>
+      <label>Default permissions {{ acl_picker("default_acl", principal_keys, [], "Choose…") }}</label>
+      <label>Sync mode <select name="sync_mode"><option>manual</option><option>scheduled</option><option>event</option></select></label>
+      <label>Schedule (cron) <input name="sync_schedule" placeholder="0 */6 * * *"></label>
+      <label>Chunking override
+        <select name="chunking_strategy_id"><option value="">(inherit)</option>
+          {% for st in strategies %}<option value="{{ st.id }}">{{ st.name }}</option>{% endfor %}</select>
+      </label>
+    </fieldset>
+    <label>Connector settings (JSON, no secrets)
+      <textarea name="config" id="source-config" class="code" rows="4" spellcheck="false">{"site_url": "https://example.sharepoint.com/sites/hr", "secret_ref": "sharepoint-hr"}</textarea>
+      <small id="source-help">Folder sources read a sub-folder of the inbox folder on this PC (<code>INBOX_DIR</code> in .env,
+        default <code>data/inbox</code> in the project). <code>path</code> is relative to it. Choose sync mode
+        <em>scheduled</em> to sync every <code>interval_minutes</code>; files deleted from the folder are removed
+        unless <code>delete_missing</code> is false.</small>
+    </label>
+    <button type="submit">Add source</button>
+  </form>
+  <script>
+    (() => {
+      const kind = document.getElementById("source-kind"), config = document.getElementById("source-config");
+      const examples = {
+        filesystem: '{"path": "handbook", "interval_minutes": 60, "delete_missing": true}',
+        sharepoint: '{"site_url": "https://example.sharepoint.com/sites/hr", "secret_ref": "sharepoint-hr"}',
+        web: '{"start_url": "https://example.org/docs", "max_pages": 200}',
+      };
+      kind.addEventListener("change", () => { config.value = examples[kind.value] || "{}"; });
+    })();
+  </script>
+</details>
+
+<h2 id="documents">Documents</h2>
+{% if deleted_count %}<p class="muted">
+  {% if show_deleted %}Showing {{ deleted_count }} deleted document(s) too (duplicates and removed files; they are not searched).
+    <a href="/kbs/{{ kb.id }}">Hide deleted</a>
+  {% else %}{{ deleted_count }} deleted document(s) hidden (duplicates and removed files).
+    <a href="/kbs/{{ kb.id }}?show_deleted=true">Show them</a>{% endif %}
+</p>{% endif %}
+<form method="post" action="/kbs/{{ kb.id }}/classify" id="classify-form" class="row-actions">
+  <span class="muted">Ticked documents:</span>
+  <select name="classification" aria-label="Classification" style="width:auto;margin:0">
+    <option value="confidential">mark confidential (local embeddings only)</option>
+    <option value="restricted">mark restricted (local embeddings only)</option>
+    <option value="internal">mark internal</option>
+    <option value="public">mark public</option>
+  </select>
+  <button type="submit" class="small outline">Apply</button>
+</form>
+<details class="bulk-acl">
+  <summary role="button" class="outline small">Change permissions…</summary>
+  <form method="post" action="/kbs/{{ kb.id }}/permissions" id="acl-form">
+    <fieldset class="inline-grid">
+      <label>Apply to
+        <select name="target" id="acl-target">
+          <option value="ticked">ticked documents</option>
+          {% if folders %}<option value="folder">a folder (and its sub-folders)</option>{% endif %}
+        </select></label>
+      {% if folders %}
+      <label id="acl-folder-field" hidden>Folder
+        <select name="folder">{% for f in folders %}<option value="{{ f }}">{{ f }}</option>{% endfor %}</select></label>
+      {% endif %}
+      <label>Change
+        <select name="mode">
+          <option value="add">add these keys</option>
+          <option value="remove">remove these keys</option>
+          <option value="replace">replace all permissions with these keys</option>
+        </select></label>
+      <label>Keys {{ acl_picker("keys", principal_keys, [], "Choose…", unknown_keys) }}</label>
+    </fieldset>
+    <button type="submit" class="small">Apply permissions</button>
+    <small class="muted">Passages, wiki pages and spreadsheet tables follow each document.
+      Removing never leaves a document readable by nobody. Groups are managed on <a href="/groups">Groups</a>.</small>
+  </form>
+  <script>
+    (() => {
+      const form = document.getElementById("acl-form"), target = document.getElementById("acl-target"),
+            folder = document.getElementById("acl-folder-field");
+      target.addEventListener("change", () => { if (folder) folder.hidden = target.value !== "folder"; });
+      form.addEventListener("submit", (e) => {           // the tick boxes belong to the classify form; copy them in
+        form.querySelectorAll("input[name=document_ids]").forEach(i => i.remove());
+        const ticked = [...document.querySelectorAll(".doc-tick:checked")];
+        if (target.value === "ticked" && !ticked.length) { e.preventDefault(); alert("Tick at least one document first."); return; }
+        for (const c of ticked) {
+          const i = document.createElement("input"); i.type = "hidden"; i.name = "document_ids"; i.value = c.value; form.append(i);
+        }
+      });
+    })();
+  </script>
+</details>
+<div class="table-wrap">
+<table>
+  <thead><tr><th><input type="checkbox" aria-label="Select all" onclick="document.querySelectorAll('.doc-tick').forEach(c => c.checked = this.checked)"></th><th>Title</th><th>Status</th><th>Class</th><th>Source</th><th>Version</th><th>Permissions</th><th>Chunks</th><th>Chunking</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for d in documents %}
+  <tr>
+    <td><input type="checkbox" class="doc-tick" name="document_ids" value="{{ d.id }}" form="classify-form" aria-label="Select {{ d.title }}"></td>
+    <td><a href="/documents/{{ d.id }}">{{ d.title }}</a><div class="muted">{% if "/" in d.path %}<code>{{ d.path }}</code> · {% endif %}{{ d.mime_type or "" }}</div>
+      {% if d.duplicate_of %}<div class="muted">duplicate of <a href="/documents/{{ d.duplicate_of_id }}">{{ d.duplicate_of }}</a></div>{% endif %}
+      {% if d.also_at %}<div class="muted" title="{{ d.also_at|join(', ') }}">same file also at {{ d.also_at|length }} other path(s)</div>{% endif %}</td>
+    <td><span class="chip {{ 'ok' if d.status == 'active' else 'bad' if d.status in ('failed','deleted') else 'warn' }}">{{ d.status }}</span></td>
+    <td><span class="chip {{ 'warn' if d.classification in ('confidential', 'restricted') else '' }}">{{ d.classification }}</span></td>
+    <td>{{ d.source_name }}</td>
+    <td>{% if d.version_no %}v{{ d.version_no }} · {{ d.byte_size|filesize }}{% endif %}</td>
+    <td>{% for a in d.acl %}<span class="chip">{{ a }}</span>{% endfor %}</td>
+    <td>{{ d.chunk_count }}</td>
+    <td>{{ d.strategy_name or "" }}{% if d.chunk_method %}<div class="muted">used: {{ d.chunk_method }}</div>{% endif %}</td>
+    <td class="muted">{{ d.updated_at.strftime("%Y-%m-%d %H:%M") }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="10" class="muted">No documents yet. Upload some above.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

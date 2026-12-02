@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ values.name or "New strategy" }}{% endblock %}
+{% block content %}
+<p><a href="/strategies">← Chunking strategies</a></p>
+<h1>{% if sid %}{{ strategy.name if strategy else values.name }}{% else %}New chunking strategy{% endif %}</h1>
+{% if form_err %}<div class="flash bad" role="alert">{{ form_err }}</div>{% endif %}
+
+<div class="two-col">
+<section>
+<form method="post" action="{{ '/strategies/' ~ sid if sid else '/strategies' }}">
+  <label>Name <input name="name" value="{{ values.name }}" required></label>
+  <label>Method
+    <select name="method" id="method">
+      {% for m, desc in METHODS.items() %}
+        <option value="{{ m }}" {% if m == values.method %}selected{% endif %}>{{ m }}: {{ desc }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Parameters (JSON)
+    <textarea name="params" id="params" class="code" spellcheck="false">{{ values.params }}</textarea>
+    <small>Missing keys use the method's defaults. Token counts are estimated as characters ÷ 4.</small>
+  </label>
+  <label>Description <input name="description" value="{{ values.description }}"></label>
+  <fieldset>
+    <legend>Scope</legend>
+    <label><input type="radio" name="scope" value="tenant" {% if values.scope == "tenant" %}checked{% endif %} {% if sid %}disabled{% endif %}> This tenant only</label>
+    <label><input type="radio" name="scope" value="global" {% if values.scope == "global" %}checked{% endif %} {% if sid %}disabled{% endif %}> Global (all tenants)</label>
+    {% if sid %}<input type="hidden" name="scope" value="{{ values.scope }}"><small>Scope can't change after creation. Clone the strategy instead.</small>{% endif %}
+    <label><input type="checkbox" name="is_default" {% if values.is_default %}checked{% endif %}> Default for its scope (used when neither the source nor the knowledge base sets one)</label>
+  </fieldset>
+  <div class="row-actions">
+    <button type="submit">{% if sid %}Save changes{% else %}Create strategy{% endif %}</button>
+    {% if sid %}<a role="button" class="outline" href="/preview?strategy_id={{ sid }}">Preview</a>
+    <a role="button" class="outline secondary" href="/strategies/new?clone={{ sid }}">Clone</a>{% endif %}
+  </div>
+</form>
+</section>
+
+<section>
+  <h2>Method defaults</h2>
+  <pre id="defaults">{{ DEFAULT_PARAMS[values.method]|pretty }}</pre>
+  {% if sid and usage %}
+  <h2>Where it's used</h2>
+  <p>
+    {% for kb in kbs %}<a class="chip" href="/kbs/{{ kb.id }}">KB: {{ kb.name }}</a>{% endfor %}
+    {% for s in srcs %}<a class="chip" href="/kbs/{{ s.kb_id }}">Source: {{ s.kb_name }} / {{ s.name }}</a>{% endfor %}
+    {% if not kbs and not srcs %}<span class="muted">Not assigned in this tenant{% if strategy.is_default %}, but it's the default, so it applies wherever nothing else is set{% endif %}.</span>{% endif %}
+  </p>
+  <div class="grid-cards">
+    <div class="kpi"><span class="n">{{ usage.total }}</span><span class="l">Documents using it</span></div>
+    <div class="kpi"><span class="n">{{ usage.not_chunked }}</span><span class="l">Not chunked yet</span></div>
+    <div class="kpi"><span class="n">{{ usage.outdated }}</span><span class="l">Chunked with older settings</span></div>
+  </div>
+  <p class="muted">Settings fingerprint: <code>{{ params_hash }}</code>. Each chunk stores the fingerprint it was made with.</p>
+  <div class="row-actions">
+    <form method="post" action="/strategies/{{ sid }}/rechunk">
+      <button type="submit" class="small">Re-chunk {{ usage.total }} document(s)</button>
+    </form>
+    <form method="post" action="/strategies/{{ sid }}/delete" onsubmit="return confirm('Delete this strategy? This cannot be undone.')">
+      <button type="submit" class="small outline secondary">Delete strategy</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+</div>
+
+<script>
+  const defaults = {{ DEFAULT_PARAMS|tojson }};
+  const method = document.getElementById("method");
+  const params = document.getElementById("params");
+  const shown = document.getElementById("defaults");
+  let edited = {{ "true" if sid else "false" }};
+  params.addEventListener("input", () => { edited = true; });
+  method.addEventListener("change", () => {
+    shown.textContent = JSON.stringify(defaults[method.value], null, 2);
+    if (!edited || confirm("Replace the parameters with this method's defaults?")) {
+      params.value = JSON.stringify(defaults[method.value], null, 2);
+      edited = false;
+    }
+  });
+</script>
+{% endblock %}

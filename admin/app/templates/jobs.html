@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Ingestion jobs{% endblock %}
+{% block content %}
+<h1>Ingestion jobs{% if kb_name %}: {{ kb_name }}{% endif %}</h1>
+<p class="lead">The PostgreSQL job queue. Workers claim jobs with <code>rag.claim_jobs()</code>; Redis pub/sub on <code>rag:jobs</code> wakes them immediately. Times are UTC.</p>
+<form method="get" class="row-actions">
+  <select name="status" aria-label="Status" style="width:auto;margin:0"><option value="">All statuses</option>
+    {% for s in JOB_STATUSES %}<option {% if s == f_status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select>
+  <select name="job_type" aria-label="Type" style="width:auto;margin:0"><option value="">All types</option>
+    {% for t in JOB_TYPES %}<option {% if t == f_type %}selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+  {% if f_kb %}<input type="hidden" name="kb" value="{{ f_kb }}"><a href="/jobs" class="small">All knowledge bases</a>{% endif %}
+  <button class="small" type="submit">Filter</button>
+</form>
+<p>{% for s in summary %}<span class="chip">{{ s.job_type }} · {{ s.status }}: {{ s.n }}</span>{% endfor %}</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Type</th><th>Status</th><th>Target</th><th>Priority</th><th>Attempts</th><th>Run after</th><th>Finished</th><th>Error</th><th>Payload</th><th></th></tr></thead>
+  <tbody>
+  {% for j in rows %}
+  <tr>
+    <td>{{ j.job_type }}</td>
+    <td><span class="chip {{ 'ok' if j.status == 'succeeded' else 'bad' if j.status == 'failed' else 'warn' if j.status == 'running' else '' }}">{{ j.status }}</span></td>
+    <td>{% if j.doc_id %}<a href="/documents/{{ j.doc_id }}">{{ j.doc_title }}</a>{% elif j.source_name %}Source: {{ j.source_name }}{% endif %}</td>
+    <td>{{ j.priority }}</td>
+    <td>{{ j.attempts }}/{{ j.max_attempts }}</td>
+    <td class="muted">{{ j.run_after.strftime("%m-%d %H:%M:%S") }}</td>
+    <td class="muted">{{ j.finished_at.strftime("%m-%d %H:%M:%S") if j.finished_at else "" }}</td>
+    <td class="muted">{{ j.error or "" }}</td>
+    <td><details class="inline"><summary>JSON</summary><pre>{{ j.payload|pretty }}</pre></details></td>
+    <td>
+      {% if j.status in ("failed", "cancelled") %}<form method="post" action="/jobs/{{ j.id }}/retry"><button class="small outline" type="submit">Retry</button></form>{% endif %}
+      {% if j.status == "queued" %}<form method="post" action="/jobs/{{ j.id }}/cancel"><button class="small outline secondary" type="submit">Cancel</button></form>{% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="10" class="muted">No jobs match.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

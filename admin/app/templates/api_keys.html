@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}API keys{% endblock %}
+{% block content %}
+<h1>API keys</h1>
+<p class="lead">Keys for the query and ingest API at {{ api_url }}. Try every endpoint in the
+  <a href="{{ api_url }}/docs" target="_blank" rel="noopener">API docs (Swagger UI)</a>; the
+  <a href="{{ api_url }}/openapi.json" target="_blank" rel="noopener">OpenAPI schema</a> generates clients.
+  Each key acts as one user, so answers only use documents that user may see. Only a hash is stored.</p>
+
+{% if new_key %}
+<div class="flash ok" role="status">
+  <strong>New key created. Copy it now: it won't be shown again.</strong>
+  <pre class="chunk" style="user-select: all">{{ new_key }}</pre>
+  Try it (ask a question):
+  <pre class="chunk">curl -s {{ api_url }}/v1/chat -H "Authorization: Bearer {{ new_key }}" -H "Content-Type: application/json" -d "{\"knowledge_base\": \"default\", \"question\": \"What is this about?\"}"</pre>
+  Upload a file or a zipped folder (needs the "add documents" permission):
+  <pre class="chunk">curl -s {{ api_url }}/v1/documents -H "Authorization: Bearer {{ new_key }}" -F knowledge_base=default -F files=@MyFolder.zip</pre>
+</div>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Acts as</th><th>Can</th><th>Key starts with</th><th>Created</th><th>Last used</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for k in rows %}
+  <tr>
+    <td><strong>{{ k.name }}</strong></td>
+    <td><code>{{ k.principal_key }}</code></td>
+    <td>{% for s in k.scopes %}<span class="chip {{ 'warn' if s == 'ingest' else '' }}">{{ "ask questions" if s == "query" else "add & delete documents" }}</span>{% endfor %}</td>
+    <td><code>{{ k.key_prefix }}…</code></td>
+    <td class="muted">{{ k.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    <td class="muted">{{ k.last_used_at.strftime("%Y-%m-%d %H:%M") if k.last_used_at else "never" }}</td>
+    <td>{% if k.revoked_at %}<span class="chip bad">revoked</span>{% else %}<span class="chip ok">active</span>{% endif %}</td>
+    <td>{% if not k.revoked_at %}<form method="post" action="/api-keys/{{ k.id }}/revoke" onsubmit="return confirm('Revoke this key? Apps using it will stop working.')"><button class="small outline secondary" type="submit">Revoke</button></form>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="muted">No keys yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<details {% if not rows %}open{% endif %}>
+  <summary role="button" class="outline">Create a key</summary>
+  <form method="post" action="/api-keys">
+    <fieldset class="inline-grid">
+      <label>Name <input name="name" required placeholder="Alex's laptop"></label>
+      <label>Acts as user
+        <input name="principal_key" required list="known-users" placeholder="user:alex" pattern="(user|service):[A-Za-z0-9._@-]{1,80}">
+        <datalist id="known-users">{% for u in users %}<option value="{{ u.key }}">{{ u.display_name or "" }}</option>{% endfor %}</datalist>
+        <small>New users are created automatically. They see public documents, plus anything shared with them or their groups.</small>
+      </label>
+    </fieldset>
+    <fieldset>
+      <legend>This key can</legend>
+      <label><input type="checkbox" name="scopes" value="query" checked> Ask questions and search (<code>/v1/chat</code>, <code>/v1/search</code>)</label>
+      <label><input type="checkbox" name="scopes" value="ingest"> Add, list and delete documents (<code>/v1/documents</code>). Give this only to trusted tools.</label>
+    </fieldset>
+    <button type="submit">Create key</button>
+  </form>
+</details>
+{% endblock %}

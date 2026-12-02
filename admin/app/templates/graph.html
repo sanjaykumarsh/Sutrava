@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+{% block title %}Knowledge graph · {{ kb.name }}{% endblock %}
+{% block content %}
+<p><a href="/kbs/{{ kb.id }}">← {{ kb.name }}</a></p>
+<div class="row-actions" style="justify-content: space-between">
+  <div>
+    <h1>Knowledge graph and wiki</h1>
+    <p class="lead">People, roles, committees, events, organisations, policies and places found in {{ kb.name }}, how they relate,
+      and wiki pages compiled from them. Every fact links back to the passage it came from.</p>
+  </div>
+  <div class="row-actions">
+    {% if enabled %}
+      <form method="post" action="/kbs/{{ kb.id }}/wiki/rebuild"><button class="small outline" type="submit">Rebuild wiki</button></form>
+      <form method="post" action="/kbs/{{ kb.id }}/graph/disable"><button class="small outline secondary" type="submit">Turn off</button></form>
+    {% else %}
+      <form method="post" action="/kbs/{{ kb.id }}/graph/enable" onsubmit="return confirm('Build the knowledge graph? This sends each document\'s passages to the language model (confidential ones only to the local model).')">
+        <button type="submit">Build knowledge graph and wiki</button></form>
+    {% endif %}
+  </div>
+</div>
+
+{% if not enabled %}<div class="warn">The knowledge graph is off for this knowledge base. Turning it on extracts entities from every document (an LLM call per batch of passages) and keeps doing so for new documents.</div>{% endif %}
+
+<div class="grid-cards">
+  <div class="kpi"><span class="n">{{ entities|length }}{% if f_type %}<small> {{ f_type }}</small>{% endif %}</span><span class="l">Entities</span></div>
+  <div class="kpi"><span class="n">{{ relations }}</span><span class="l">Relationships</span></div>
+  <div class="kpi"><span class="n">{{ pages|length }}</span><span class="l">Wiki pages</span></div>
+  <div class="kpi"><span class="n">{{ jobs.get("extract_entities:queued", 0) + jobs.get("extract_entities:running", 0) }}</span><span class="l">Documents still extracting</span></div>
+  <div class="kpi"><span class="n">{{ jobs.get("compile_wiki:queued", 0) + jobs.get("compile_wiki:running", 0) }}</span><span class="l">Wiki builds pending</span></div>
+  <div class="kpi"><span class="n">{{ jobs.get("extract_entities:failed", 0) + jobs.get("compile_wiki:failed", 0) }}</span><span class="l"><a href="/jobs?status=failed">Failed jobs</a></span></div>
+</div>
+
+{% set rv = review %}
+<h2 id="review">Wiki review {% if rv.findings %}<span class="chip warn">{{ rv.findings|length }} open</span>{% else %}<span class="chip ok">nothing open</span>{% endif %}</h2>
+<p class="muted">Every page is checked sentence by sentence against its sources by the local answer checker; clearly
+  unsupported pages are held back from search and the chat's Wiki view. Lint also looks for pages built from
+  changed passages, pages nothing links to, and documents that seem to disagree.
+  {% if rv.checked %}Published pages are {{ "%.0f"|format((rv.avg_support or 0) * 100) }}% supported on average ({{ rv.checked }} checked).{% endif %}
+  {{ rv.summaries }} document summary page(s).</p>
+<div class="row-actions">
+  {% for kind, label in (("held", "held back"), ("contradiction", "possible contradictions"), ("unsupported", "unsupported sentences"),
+                         ("stale_source", "built from changed passages"), ("orphan", "not linked from other pages")) %}
+    <span class="chip {{ 'bad' if kind in ('held', 'contradiction') and rv.counts.get(kind) else ('warn' if rv.counts.get(kind) else '') }}">{{ rv.counts.get(kind, 0) }} {{ label }}</span>
+  {% endfor %}
+  <form method="post" action="/kbs/{{ kb.id }}/wiki/lint"><button class="small outline" type="submit">Run checks now</button></form>
+</div>
+{% if rv.findings %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Page</th><th>Finding</th><th>Details</th><th></th></tr></thead>
+  <tbody>
+  {% for f in rv.findings %}{% set d = f.details or {} %}
+  <tr>
+    <td><a href="/wiki/{{ f.page_id }}">{{ f.title }}</a> <span class="chip">{{ f.page_type }}</span>
+      {% if f.support_score is not none %}<div class="muted">support {{ "%.0f"|format(f.support_score * 100) }}%</div>{% endif %}</td>
+    <td>{% if f.kind == "held" %}<span class="chip bad">held back</span>
+      {% elif f.kind == "contradiction" %}<span class="chip bad">possible contradiction</span>
+      {% elif f.kind == "unsupported" %}<span class="chip warn">unsupported sentence</span>
+      {% elif f.kind == "stale_source" %}<span class="chip warn">sources changed</span>
+      {% elif f.kind == "orphan" %}<span class="chip">not linked</span>{% else %}<span class="chip">{{ f.kind }}</span>{% endif %}</td>
+    <td class="muted">
+      {% if f.kind == "held" %}Only {{ "%.0f"|format((d.support or 0) * 100) }}% of its sentences are supported by its sources. The new text isn't published{% if f.page_status != "draft" %}; readers still see the previous version, marked as being updated{% endif %}.
+      {% elif f.kind == "contradiction" %}<a href="/documents/{{ d.document_a }}">{{ d.title_a }}</a> and <a href="/documents/{{ d.document_b }}">{{ d.title_b }}</a> seem to disagree (score {{ d.score }}). Check both, then fix or retire the outdated one.
+      {% elif f.kind == "unsupported" %}"{{ d.sentence }}" (score {{ d.score }})
+      {% elif f.kind == "stale_source" %}{{ d.changed_passages }} of its passages changed or were removed; the next wiki build rebuilds it.
+      {% elif f.kind == "orphan" %}No other page links here. Fine for a standalone subject.{% endif %}</td>
+    <td class="row-actions">
+      {% if f.kind == "held" %}<form method="post" action="/wiki/findings/{{ f.id }}/publish" onsubmit="return confirm('Publish this page as it is, with the unsupported sentences?')"><button class="small" type="submit">Publish anyway</button></form>{% endif %}
+      <form method="post" action="/wiki/findings/{{ f.id }}/resolve"><button class="small outline" type="submit">Resolved</button></form>
+      <form method="post" action="/wiki/findings/{{ f.id }}/ignore"><button class="small outline secondary" type="submit">Ignore</button></form>
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2>Wiki pages</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Page</th><th>Status</th><th>Supported</th><th>Visible to</th><th>Sources</th><th>Written by</th><th>Updated</th></tr></thead>
+  <tbody>
+  {% for p in pages %}
+  <tr>
+    <td><a href="/wiki/{{ p.id }}"><strong>{{ p.title }}</strong></a>{% if p.page_type == "summary" %} <span class="chip">summary</span>{% endif %}{% if p.classification != "internal" %} <span class="chip warn">{{ p.classification }}</span>{% endif %}</td>
+    <td><span class="chip {{ 'ok' if p.status == 'published' else 'warn' }}">{{ "held back" if p.status == "draft" else p.status }}</span> <span class="muted">rev {{ p.revision }}</span></td>
+    <td>{% if p.support_score is not none %}<span class="chip {{ 'ok' if p.support_score >= 0.7 else ('warn' if p.support_score >= 0.34 else 'bad') }}">{{ "%.0f"|format(p.support_score * 100) }}%</span>{% else %}<span class="muted">not checked</span>{% endif %}</td>
+    <td>{% for a in p.acl %}<span class="chip">{{ a }}</span>{% else %}<span class="chip bad" title="Its sources have no permission in common">nobody</span>{% endfor %}</td>
+    <td>{{ p.sources }} passages</td>
+    <td class="muted">{{ p.generated_by or "" }}</td>
+    <td class="muted">{{ p.updated_at.strftime("%Y-%m-%d %H:%M") }}</td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="muted">No wiki pages yet. They are compiled a few minutes after extraction finishes.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Entities</h2>
+<p>{% for t in by_type %}<a class="chip {{ 'ok' if t.name == f_type else '' }}" href="?type={{ t.name }}">{{ t.name }} {{ t.n }}</a>{% endfor %}
+  {% if f_type %}<a class="chip" href="?">all</a>{% endif %}</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Type</th><th>Mentions</th><th>Documents</th><th>Relationships</th><th>Wiki</th></tr></thead>
+  <tbody>
+  {% for e in entities %}
+  <tr>
+    <td><a href="/entities/{{ e.id }}"><strong>{{ e.canonical_name }}</strong></a>
+      {% if e.aliases %}<div class="muted">also: {{ e.aliases[:4]|join(", ") }}</div>{% endif %}</td>
+    <td><span class="chip">{{ e.type }}</span></td>
+    <td>{{ e.mentions }}</td><td>{{ e.documents }}</td><td>{{ e.relations }}</td>
+    <td>{% if e.page_id %}<a href="/wiki/{{ e.page_id }}">page</a>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="muted">No entities yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

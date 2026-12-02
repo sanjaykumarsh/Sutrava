@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Spreadsheet tables{% endblock %}
+{% block content %}
+<h1>Spreadsheet tables</h1>
+<p class="lead">Each sheet of an uploaded spreadsheet with a header row is also kept as a table, so questions like
+  "how many…", "total…" or "top 5…" are answered by counting the rows instead of reading passages. Tables follow
+  their document's permissions; confidential ones are only ever queried by the local model.</p>
+
+{% if missing %}
+<div class="decision row-actions" style="justify-content:space-between">
+  <span>{{ missing }} spreadsheet{{ "" if missing == 1 else "s" }} uploaded before this feature {{ "has" if missing == 1 else "have" }} no tables yet.</span>
+  <form method="post" action="/datasets/load"><button class="small" type="submit">Load tables</button></form>
+</div>
+{% endif %}
+
+{% if rows %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Sheet</th><th>Knowledge base</th><th>Rows</th><th>Columns</th><th>Classification</th><th>Visible to</th><th>Loaded</th></tr></thead>
+  <tbody>
+  {% for d in rows %}
+  <tr>
+    <td>{% if d.document_id %}<a href="/documents/{{ d.document_id }}">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}
+      <div class="muted"><code>rag_data.{{ d.table_name }}</code></div></td>
+    <td>{{ d.kb or "–" }}</td>
+    <td>{{ "{:,}".format(d.row_count) }}</td>
+    <td style="max-width:28rem">{% for c in d.columns %}<span class="chip" title="{{ c.header }}">{{ c.name }} · {{ c.type }}</span>{% endfor %}</td>
+    <td>{% if d.classification in ("confidential", "restricted") %}<span class="chip warn">{{ d.classification }}</span>{% else %}{{ d.classification }}{% endif %}</td>
+    <td>{% for a in d.acl %}<span class="chip">{{ a }}</span>{% endfor %}</td>
+    <td class="muted">{{ (d.updated_at or d.created_at).strftime("%Y-%m-%d") }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<article><p style="margin:0">No spreadsheet tables yet. Upload an .xlsx, .xls or .csv file with a header row.</p></article>
+{% endif %}
+{% endblock %}

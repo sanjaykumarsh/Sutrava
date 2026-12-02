@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Data retention{% endblock %}
+{% block content %}
+<h1>Data retention</h1>
+<p class="lead">How long data is kept, what must not be deleted (legal holds), and documents about to expire.
+  Retention runs every night after {{ retention_at }}; anything under an active hold is skipped.</p>
+
+<div class="two-col">
+<section>
+  <h2>Retention rules</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Data</th><th>Kept for</th><th></th></tr></thead>
+    <tbody>
+    {% for kind, label in labels.items() %}
+    <tr>
+      <td>{{ label }}{% if rules[kind] != defaults[kind] %} <span class="chip">changed</span>{% endif %}</td>
+      <td colspan="2">
+        <form method="post" action="/retention/rules" class="row-actions">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <input type="number" name="days" value="{{ rules[kind] }}" min="{{ 365 if kind == 'audit_log' else 1 }}" style="width:7rem" aria-label="Days">
+          <span class="muted">days</span>
+          <button class="small outline" type="submit">Save</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <form method="post" action="/retention/run" onsubmit="return confirm('Apply the retention rules to this tenant now? Data past its rule is deleted.')">
+    <button class="small outline secondary" type="submit">Apply now</button>
+  </form>
+  <p class="muted">Backups keep data up to {{ 14 }} days longer, until they age out; they aren't rewritten.</p>
+
+  <h2>Recent runs</h2>
+  {% for r in runs %}
+    <div class="muted">{{ r.ran_on }} · {% for k, v in r.removed.items() if v %}<span class="chip">{{ v }} {{ k.replace("_", " ") }}</span>{% else %}nothing was due{% endfor %}</div>
+  {% else %}<p class="muted">Not run yet.</p>{% endfor %}
+</section>
+
+<section>
+  <h2>Legal holds</h2>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Covers</th><th>Reason</th><th>Since</th><th></th></tr></thead>
+    <tbody>
+    {% for h in holds %}
+    <tr>
+      <td><span class="chip {{ 'warn' if not h.released_at else '' }}">{{ scopes[h.scope] }}</span> {{ h.target_name or h.target }}</td>
+      <td>{{ h.reason }}</td>
+      <td class="muted">{{ h.created_at.strftime("%Y-%m-%d") }} {{ h.created_by or "" }}
+        {% if h.released_at %}<div>released {{ h.released_at.strftime("%Y-%m-%d") }}</div>{% endif %}</td>
+      <td>{% if not h.released_at %}<form method="post" action="/retention/holds/{{ h.id }}/release" onsubmit="return confirm('Release this hold? Retention and deletion apply again.')">
+        <button class="small outline secondary" type="submit">Release</button></form>{% endif %}</td>
+    </tr>
+    {% else %}<tr><td colspan="4" class="muted">No holds.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <details>
+    <summary role="button" class="outline small">Add a hold</summary>
+    <form method="post" action="/retention/holds">
+      <label>Covers
+        <select name="scope" onchange="for (const el of this.form.querySelectorAll('[data-scope]')) el.hidden = el.dataset.scope !== this.value">
+          {% for code, label in scopes.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select></label>
+      <label data-scope="knowledge_base" hidden>Knowledge base
+        <select name="target" disabled>{% for k in kbs %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}</select></label>
+      <label data-scope="document" hidden>Document id <input name="target" disabled placeholder="from the document's page"></label>
+      <label data-scope="user" hidden>Person
+        <select name="target" disabled>{% for u in users %}<option value="{{ u.principal_key }}">{{ u.username }}</option>{% endfor %}</select></label>
+      <label>Reason <input name="reason" required placeholder="e.g. dispute 2026-04, keep until resolved"></label>
+      <button type="submit">Add hold</button>
+    </form>
+    <script>
+      // only the field for the chosen scope is sent
+      document.querySelector('select[name=scope]').addEventListener('change', (e) => {
+        for (const el of e.target.form.querySelectorAll('[data-scope]'))
+          for (const input of el.querySelectorAll('[name=target]')) input.disabled = el.dataset.scope !== e.target.value;
+      });
+    </script>
+  </details>
+
+  <h2>Expiring documents</h2>
+  {% for d in expiring %}
+    <div><a href="/documents/{{ d.id }}">{{ d.name }}</a>
+      <span class="chip {{ 'bad' if d.expired else 'warn' }}">{{ "expired" if d.expired else "expires" }} {{ d.valid_to.strftime("%Y-%m-%d") }}</span></div>
+  {% else %}<p class="muted">No document expires in the next 30 days. Set an expiry date on a document's page.</p>{% endfor %}
+</section>
+</div>
+{% endblock %}

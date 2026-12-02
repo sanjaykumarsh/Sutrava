@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}{{ g.name }} · Groups{% endblock %}
+{% block content %}
+<p><a href="/groups">← All groups</a></p>
+<h1>{{ g.name }} <code>{{ g.key }}</code></h1>
+<p class="lead">Members of this group can read every document whose permissions include <code>{{ g.key }}</code>.
+  Changes apply from each member's next question.</p>
+
+<div class="two-col">
+<section>
+  <h2>Members ({{ members|length }})</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Member</th><th>Kind</th><th></th></tr></thead>
+    <tbody>
+    {% for m in members %}
+    <tr><td><strong>{{ m.name }}</strong> <div class="muted"><code>{{ m.key }}</code></div></td>
+      <td>{% if m.kind == "group" %}<a class="chip" href="/groups/{{ m.id }}">group</a>{% elif m.kind == "service" %}<span class="chip">program</span>{% else %}<span class="chip">person</span>{% endif %}</td>
+      <td><form method="post" action="/groups/{{ g.id }}/members/{{ m.id }}/remove" class="m-0">
+        <button class="small outline secondary" type="submit">Remove</button></form></td></tr>
+    {% else %}
+    <tr><td colspan="3" class="muted">Nobody yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if candidates %}
+  <form method="post" action="/groups/{{ g.id }}/members" class="row-actions" style="align-items:flex-end">
+    <label style="margin:0">Add a member
+      <select name="member_id" required>
+        <option value="">Choose…</option>
+        {% for kind, label in (("user", "People"), ("service", "Programs"), ("group", "Groups (everyone in them)")) %}
+          {% set opts = candidates | selectattr("kind", "equalto", kind) | list %}
+          {% if opts %}<optgroup label="{{ label }}">{% for c in opts %}<option value="{{ c.id }}">{{ c.name }} ({{ c.key }})</option>{% endfor %}</optgroup>{% endif %}
+        {% endfor %}
+      </select></label>
+    <button type="submit">Add</button>
+  </form>
+  {% else %}
+  <p class="muted">Everyone in this tenant is already a member.</p>
+  {% endif %}
+  {% if member_of %}
+  <p>This group is itself inside: {% for p in member_of %}<a class="chip" href="/groups/{{ p.id }}">{{ p.key }}</a>{% endfor %}
+    <span class="muted">(its members can also read what those groups can read)</span></p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Name</h2>
+  <form method="post" action="/groups/{{ g.id }}/rename" class="row-actions" style="align-items:flex-end">
+    <label style="margin:0">Display name <input name="name" value="{{ g.name }}" required maxlength="120"></label>
+    <button type="submit">Rename</button>
+  </form>
+  <p class="muted">The key <code>{{ g.key }}</code> stays the same, so existing permissions keep working.</p>
+
+  <h2>Where it is used</h2>
+  <ul>
+    <li>{{ use.documents }} document(s) list <code>{{ g.key }}</code> in their permissions{% if use.documents %}
+      (see a knowledge base's documents to change them){% endif %}</li>
+    <li>{{ use.sources }} source(s) give new documents this permission by default{% for s in sources %}{{ ":" if loop.first }} {{ s.name }}{{ "," if not loop.last }}{% endfor %}</li>
+    <li>{{ use.tables }} spreadsheet table(s) and {{ use.wiki_pages }} wiki page(s)</li>
+  </ul>
+
+  <h2>Delete</h2>
+  {% if in_use %}
+  <p class="muted">A group can be deleted once no permissions use it. Take <code>{{ g.key }}</code> out of the
+    permissions listed above first.</p>
+  {% else %}
+  <form method="post" action="/groups/{{ g.id }}/delete">
+    <label>Type <code>{{ g.key }}</code> to confirm <input name="confirm" required autocomplete="off"></label>
+    <button class="outline secondary" type="submit">Delete group</button>
+    <small class="muted">Members are not deleted; they just leave the group.</small>
+  </form>
+  {% endif %}
+</section>
+</div>
+{% endblock %}

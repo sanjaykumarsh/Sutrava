@@ -1,0 +1,126 @@
+{% from "_brand.html" import logo %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sutrava{% endblock %} · Sutrava</title>
+  <link rel="icon" href="/static/dist/sutrava.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/dist/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/dist/console.css">
+  <script src="/static/dist/htmx.min.js" defer></script>
+  <style>/* change 0028: permission picker (templates/_acl_picker.html) */
+    .acl-picker { position: relative; display: block; }
+    .acl-picker > summary { cursor: pointer; padding: .4rem .6rem; border: 1px solid var(--line, #ccc); border-radius: .375rem; list-style: none; }
+    .acl-picker > summary::after { content: "▾"; float: right; opacity: .6; }
+    .acl-picker .acl-options { position: absolute; z-index: 20; min-width: 100%; max-height: 18rem; overflow-y: auto; padding: .4rem .6rem;
+      background: var(--panel, #fff); border: 1px solid var(--line, #ccc); border-radius: .375rem; box-shadow: 0 6px 18px rgb(0 0 0 / .15); }
+    .acl-picker label { display: flex; gap: .4rem; align-items: center; padding: .15rem 0; font-weight: normal; }
+  </style>
+  <script>
+    // change 0028: the ticked permission keys go into the picker's hidden field, comma-separated
+    document.addEventListener("change", (e) => {
+      const box = e.target.closest && e.target.closest(".acl-picker");
+      if (!box || e.target.type !== "checkbox") return;
+      const keys = [...box.querySelectorAll("input[type=checkbox]:checked")].map((c) => c.value);
+      box.querySelector("input[type=hidden]").value = keys.join(", ");
+      box.querySelector("summary .picked").textContent = keys.join(", ") || box.dataset.empty;
+    });
+  </script>
+</head>
+<body>
+{% macro icon(name) %}<svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#{{ name }}"/></svg>{% endmacro %}
+{% set nav = [
+  ("Overview", [("/", "Dashboard", "layout-dashboard"), ("/usage", "Usage", "chart-column")]),
+  ("Content", [("/kbs", "Knowledge bases", "library-big"), ("/strategies", "Chunking", "scissors"), ("/preview", "Preview", "eye"), ("/datasets", "Spreadsheet tables", "table")]),
+  ("Retrieval", [("/search", "Search", "search"), ("/prompts", "Prompts", "message-square-text")]),
+  ("Quality", [("/evals", "Evaluations", "flask-conical"), ("/gaps", "Unanswered questions", "circle-alert"), ("/security", "Security", "shield-check")]),
+  ("Operations", [("/jobs", "Jobs", "list-checks"), ("/cache", "Cache", "zap"), ("/retention", "Data retention", "clock"), ("/audit", "Audit", "scroll-text")]),
+  ("Tenant administration", [("/users", "Users", "users"), ("/groups", "Groups", "users-round"), ("/api-keys", "API keys", "key-round"),
+                             (API_URL ~ "/docs", "API docs", "book-open")]),
+] + ([("Platform", [("/tenants", "Tenants", "building"), ("/models", "Embedding models", "cpu"),
+                    ("/backups", "Backups", "archive")])] if is_platform_admin else [])
+  + [("Help", [("/help", "Help", "circle-question-mark")])] %}
+{% set ns = namespace(section=None) %}
+{% for section, links in nav %}{% for href, label, _ in links %}
+  {% if (href == "/" and path == "/") or (href != "/" and path.startswith(href)) %}{% set ns.section = section %}{% endif %}
+{% endfor %}{% endfor %}
+<div class="drawer lg:drawer-open">
+  <input id="nav-drawer" type="checkbox" class="drawer-toggle" aria-label="Show menu">
+  <div class="drawer-content flex min-h-screen min-w-0 flex-col">
+    <header class="topbar">
+      <label for="nav-drawer" class="btn btn-ghost btn-sm btn-square lg:hidden" aria-label="Open menu">{{ icon("menu") }}</label>
+      <div class="crumbs">
+        {% if ns.section %}<span class="section">{{ ns.section }}</span><span class="sep">/</span>{% endif %}
+        <span class="current">{{ self.title() }}</span>
+      </div>
+      {% if is_platform_admin %}
+      <form class="tenant-switch" method="get" action="/switch-tenant">
+        <input type="hidden" name="back" value="{{ path }}">
+        <label class="visually-hidden" for="tenant-select">Tenant</label>
+        <select id="tenant-select" name="tenant_id" onchange="this.form.submit()" aria-label="Tenant" class="select select-sm w-56">
+          {% for t in tenants %}
+            <option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>Tenant: {{ t.name }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% elif tenant_name %}
+      <span class="tenant-name chip" title="Your tenant">{{ icon("building") }} {{ tenant_name }}</span>
+      {% endif %}
+      <details class="dropdown dropdown-end user-menu">
+        <summary class="btn btn-ghost btn-sm h-10 gap-2 px-2" aria-label="Account menu">
+          <span class="avatar-initial">{{ (user or "?")[:1] }}</span>
+          <span class="hidden text-sm font-medium sm:inline">{{ user }}</span>
+          {{ icon("chevron-down") }}
+        </summary>
+        <ul class="menu dropdown-content z-40 mt-2 w-56 rounded-box border border-base-300 bg-base-100 p-2 shadow-lg">
+          <li class="menu-title">Signed in as {{ user }}</li>
+          <li><a href="/account/password" title="Change password">{{ icon("lock-keyhole") }} Change password</a></li>
+          <li>
+            <form method="post" action="/logout" class="logout m-0 p-0">
+              <button type="submit" class="flex w-full items-center gap-2 px-3 py-1.5 text-left">{{ icon("log-out") }} Sign out</button>
+            </form>
+          </li>
+        </ul>
+      </details>
+    </header>
+    <main class="page">
+      {% if msg %}<div class="flash ok" role="status">{{ icon("circle-check") }}<span>{{ msg }}</span></div>{% endif %}
+      {% if err %}<div class="flash bad" role="alert">{{ icon("circle-alert") }}<span>{{ err }}</span></div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+  <div class="drawer-side z-40">
+    <label for="nav-drawer" aria-label="Close menu" class="drawer-overlay"></label>
+    <aside class="sidebar">
+      <a class="brand" href="/">
+        {{ logo(32) }}
+        <span><span class="brand-name">Sutrava</span><span class="brand-sub">{{ "Platform admin" if is_platform_admin else "Tenant admin" }}</span></span>
+      </a>
+      {% if is_platform_admin %}
+      <form class="sidebar-tenant md:hidden" method="get" action="/switch-tenant">
+        <input type="hidden" name="back" value="{{ path }}">
+        <select name="tenant_id" onchange="this.form.submit()" aria-label="Tenant" class="select select-sm w-full">
+          {% for t in tenants %}
+            <option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>Tenant: {{ t.name }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% elif tenant_name %}
+      <div class="sidebar-tenant md:hidden"><span class="chip">{{ tenant_name }}</span></div>
+      {% endif %}
+      <nav aria-label="Main">
+        {% for section, links in nav %}
+          <div class="nav-section">{{ section }}</div>
+          <ul>
+            {% for href, label, ic in links %}
+              <li><a href="{{ href }}" {% if href.startswith("http") %}target="_blank" rel="noopener"{% endif %} {% if (href == "/" and path == "/") or (href != "/" and path.startswith(href)) %}aria-current="page"{% endif %}>{{ icon(ic) }}<span>{{ label }}</span></a></li>
+            {% endfor %}
+          </ul>
+        {% endfor %}
+      </nav>
+      <div class="sidebar-foot">{% if CONSOLE_LOCAL %}Reachable from this computer only.<br>Confidential files never leave it.{% else %}Reachable from other computers.<br>Confidential files never leave this server.{% endif %}</div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

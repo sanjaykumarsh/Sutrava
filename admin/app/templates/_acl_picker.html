@@ -1,0 +1,19 @@
+{#- Change 0028: permissions are picked from the tenant's real keys (public, groups, people, programs), never typed,
+    so a typo such as "Public" can't make documents readable by nobody. Keys already set but no longer in the list
+    stay listed and ticked, so saving never quietly drops them. The ticked keys go in a hidden field, comma-separated,
+    exactly as the old text box sent them. -#}
+{% macro acl_picker(name, keys, selected=[], empty="Choose…", also=[]) -%}
+{#- also: keys in use that match nobody (an old typo), listed so they can be removed -#}
+{%- set extra = (selected + also) | reject("in", keys) | unique | list -%}
+<details class="acl-picker" data-empty="{{ empty }}">
+  <summary><span class="picked">{{ selected | join(", ") if selected else empty }}</span></summary>
+  <div class="acl-options">
+    {%- for k in keys + extra %}
+    <label><input type="checkbox" value="{{ k }}" {% if k in selected %}checked{% endif %}> <code>{{ k }}</code>
+      {%- if k in extra %} <span class="muted">(matches nobody)</span>{% endif %}</label>
+    {%- endfor %}
+    <p class="muted">Missing a group? Create it on <a href="/groups">Groups</a> first.</p>
+  </div>
+  <input type="hidden" name="{{ name }}" value="{{ selected | join(', ') }}">
+</details>
+{%- endmacro %}

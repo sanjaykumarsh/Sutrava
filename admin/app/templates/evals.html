@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Evaluations{% endblock %}
+{% block content %}
+<h1>Evaluations</h1>
+<p class="lead">An evaluation set is a fixed list of questions with what a good answer must do: find the right
+document, include certain facts, refuse when the documents don't cover it, stay on the local model for confidential
+sources, never leak another group's text. Run it after changing chunking, prompts, models or guardrails, and compare
+with the previous run.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Set</th><th>Knowledge base</th><th>Cases</th><th>Last run</th></tr></thead>
+  <tbody>
+  {% for s in sets %}
+  <tr>
+    <td><a href="/evals/{{ s.id }}">{{ s.name }}</a>{% if s.description %}<div class="muted">{{ s.description }}</div>{% endif %}</td>
+    <td>{{ s.kb_name }}</td>
+    <td>{{ s.cases }}</td>
+    <td>{% if s.last_run %}
+      <a href="/evals/runs/{{ s.last_run.id }}">{{ s.last_run.label }}</a>
+      {% if s.last_run.status == "succeeded" and s.last_run.summary and s.last_run.summary.cases %}
+        <span class="chip {{ 'ok' if s.last_run.summary.pass_rate >= 0.8 else 'warn' }}">{{ s.last_run.summary.passed }}/{{ s.last_run.summary.cases }} passed</span>
+        {% if s.last_run.summary.regressed %}<span class="chip bad">{{ s.last_run.summary.regressed }} regressed</span>{% endif %}
+      {% else %}<span class="chip">{{ s.last_run.status }}</span>{% endif %}
+    {% else %}<span class="muted">never run</span>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No evaluation sets yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>New evaluation set</h2>
+<form method="post" action="/evals">
+  <div class="grid">
+    <label>Name <input name="name" required placeholder="Core questions"></label>
+    <label>Knowledge base
+      <select name="knowledge_base_id">{% for k in kbs %}<option value="{{ k.id }}">{{ k.name }}</option>{% endfor %}</select></label>
+  </div>
+  <label>Description <input name="description" placeholder="What this set covers"></label>
+  <button type="submit">Create</button>
+</form>
+{% endblock %}

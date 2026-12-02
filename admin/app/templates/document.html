@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.title or doc.external_id }}{% endblock %}
+{% block content %}
+{% from "_acl_picker.html" import acl_picker %}
+<p><a href="/kbs/{{ doc.kb_id }}">← {{ doc.kb_name }}</a></p>
+<h1>{{ doc.title or doc.external_id }}</h1>
+<p class="lead">
+  <span class="chip {{ 'ok' if doc.status == 'active' else 'bad' if doc.status in ('failed','deleted') else 'warn' }}">{{ doc.status }}</span>
+  {{ doc.source_name }} ({{ doc.source_kind }}) · {{ doc.mime_type or "unknown type" }} · <code>{{ doc.external_id }}</code>
+  {% set web_url = (doc.metadata or {}).get("url") %}{% if web_url and web_url.startswith(("https://", "http://")) %} · <a href="{{ web_url }}" target="_blank" rel="noopener noreferrer">open the web page</a>{% endif %}
+</p>
+
+<div class="row-actions">
+  {% if doc.current_version_id %}<a role="button" class="small outline" href="/documents/{{ doc.id }}/download">Download original</a>{% endif %}
+  {% if can_preview %}<a role="button" class="small outline" href="/preview?document_id={{ doc.id }}&strategy_id={{ doc.strategy_id }}">Preview chunking</a>{% endif %}
+  <form method="post" action="/documents/{{ doc.id }}/rechunk"><button class="small outline" type="submit">Queue re-chunk</button></form>
+  <form method="post" action="/documents/{{ doc.id }}/expiry" class="row-actions" title="After this date the document leaves answers">
+    <label style="margin:0" class="muted">Expires
+      <input type="date" name="expires" value="{{ doc.valid_to.strftime('%Y-%m-%d') if doc.valid_to else '' }}" style="width:auto;display:inline-block"></label>
+    <button class="small outline" type="submit">Set</button>
+  </form>
+  {% if doc.status != "deleted" %}
+  <form method="post" action="/documents/{{ doc.id }}/delete" onsubmit="return confirm('Delete this document? Its chunks are deactivated and dependent wiki pages become stale.')">
+    <button class="small outline secondary" type="submit">Delete</button></form>
+  {% endif %}
+</div>
+
+<div class="two-col">
+<section>
+  <h2>Permissions</h2>
+  <form method="post" action="/documents/{{ doc.id }}/acl">
+    <label>Permissions
+      {{ acl_picker("acl", principal_keys, doc.acl) }}
+      <small>For example <code>public</code>, <code>group:hr</code>, <code>user:alice</code>. Changes flow to chunks and wiki pages automatically.</small>
+    </label>
+    <label>Classification
+      <select name="classification">
+        {% for c in ["public", "internal", "confidential", "restricted"] %}<option value="{{ c }}" {% if c == doc.classification %}selected{% endif %}>{{ c }}{% if c in ("confidential", "restricted") %} (local embeddings only){% endif %}</option>{% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="small">Update permissions</button>
+  </form>
+  <h2>Chunking</h2>
+  <p>Effective strategy: {% if doc.strategy_id %}<a href="/strategies/{{ doc.strategy_id }}">{{ doc.strategy_name }}</a> <span class="chip">{{ doc.strategy_method }}</span>{% else %}none{% endif %}
+    {% if doc.chunking_strategy_id %}<span class="chip warn">set on this document</span>{% endif %}
+    <br><span class="muted">Current settings fingerprint <code>{{ current_hash }}</code></span></p>
+  {% if live_decision %}
+  <div class="decision">
+    <strong>Automatic would choose <span class="chip ok">{{ live_decision.method }}</span></strong>
+    <span class="chip">confidence {{ "%.0f"|format(live_decision.confidence * 100) }}%</span><br>
+    {{ live_decision.reason|capitalize }}.
+    <details class="inline"><summary>Signals measured</summary><pre>{{ live_decision.signals|pretty }}</pre></details>
+  </div>
+  {% elif live_error %}<p class="muted">{{ live_error }}</p>{% endif %}
+  {% if doc.chunking_decision %}
+  <p class="muted">Last chunked with <strong>{{ doc.chunking_decision.method }}</strong>: {{ doc.chunking_decision.reason }}.</p>
+  {% endif %}
+  <form method="post" action="/documents/{{ doc.id }}/strategy">
+    <label>Override for this document only
+      <select name="chunking_strategy_id">
+        <option value="">(inherit from source / knowledge base)</option>
+        {% for s in strategies %}<option value="{{ s.id }}" {% if s.id == (doc.chunking_strategy_id|string) %}selected{% endif %}>{{ s.name }} ({{ s.method }})</option>{% endfor %}
+      </select>
+      <small>Use this when Automatic picks the wrong method for one document.</small>
+    </label>
+    <button type="submit" class="small outline">Save override</button>
+  </form>
+</section>
+<section>
+  <h2>Versions</h2>
+  <table>
+    <thead><tr><th>Version</th><th>Size</th><th>SHA-256</th><th>Stored</th><th></th></tr></thead>
+    <tbody>
+    {% for v in versions %}
+      <tr><td>v{{ v.version_no }}{% if v.id == doc.current_version_id %} <span class="chip ok">current</span>{% endif %}</td>
+        <td>{{ v.byte_size|filesize }}</td><td><code>{{ v.content_hash[:12] }}…</code></td>
+        <td class="muted">{{ v.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        <td><a href="/documents/{{ doc.id }}/download?version={{ v.version_no }}">Download</a></td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No versions.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="muted">{% if versions %}Stored at <code>{{ versions[0].storage_uri }}</code>{% endif %}</p>
+</section>
+</div>
+
+<h2>Jobs</h2>
+<table>
+  <thead><tr><th>Type</th><th>Status</th><th>Attempts</th><th>Error</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for j in jobs %}
+    <tr><td>{{ j.job_type }}</td><td><span class="chip">{{ j.status }}</span></td><td>{{ j.attempts }}</td>
+      <td class="muted">{{ j.error or "" }}</td><td class="muted">{{ j.created_at.strftime("%Y-%m-%d %H:%M:%S") }}</td></tr>
+  {% else %}<tr><td colspan="5" class="muted">No jobs.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h2>Chunks ({{ chunks|selectattr("is_active")|list|length }} active)</h2>
+{% for c in chunks %}
+  <div class="chunk-card">
+    <header><strong>#{{ c.chunk_index }}</strong> <span class="chip">{{ c.token_count or "?" }} tokens</span> <span class="chip">{{ c.chunk_type }}</span>
+      {% if not c.is_active %}<span class="chip bad">inactive</span>{% endif %}
+      {% if c.chunking_params_hash and current_hash and c.chunking_params_hash != current_hash %}<span class="chip warn">older settings</span>{% endif %}
+      {% if c.section_path %}<span class="chip">{{ c.section_path|join(" › ") }}</span>{% endif %}
+      {% if c.strategy_name %}<span class="muted">{{ c.strategy_name }}</span>{% endif %}</header>
+    <pre class="chunk">{{ c.content }}</pre>
+  </div>
+{% else %}
+  <p class="muted">No chunks yet. They are created by the ingestion worker when it processes the parse and chunk jobs. Use <em>Preview chunking</em> to see the result in advance.</p>
+{% endfor %}
+{% endblock %}

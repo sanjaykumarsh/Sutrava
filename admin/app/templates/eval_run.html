@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ run.label }} · Evaluations{% endblock %}
+{% block content %}
+{% if run.status == "running" %}<meta http-equiv="refresh" content="10">{% endif %}
+<p><a href="/evals/{{ ds.id }}">← {{ ds.name }}</a></p>
+<h1>{{ run.label }}</h1>
+{% set s = run.summary or {} %}
+{% if run.status == "running" %}
+  <p><span class="chip warn">running</span> {{ results|length }} of {{ total }} case(s) done. This page refreshes every 10 seconds.</p>
+{% elif run.status == "failed" %}
+  <p><span class="chip bad">failed</span> {{ run.error }}</p>
+{% endif %}
+
+{% if s.cases %}
+<div class="grid">
+  <article><header>Passed</header><strong style="font-size:1.6rem">{{ s.passed }}/{{ s.cases }}</strong>
+    {% if previous and previous.summary %}<div class="muted">previous: {{ previous.summary.passed }}/{{ previous.summary.cases }} ({{ previous.label }})</div>{% endif %}
+    {% if s.regressed %}<div><span class="chip bad">{{ s.regressed }} regressed</span></div>{% endif %}
+    {% if s.fixed %}<div><span class="chip ok">{{ s.fixed }} fixed</span></div>{% endif %}</article>
+  <article><header>Retrieval</header>hit {{ s.retrieval_hit if s.retrieval_hit is not none else "–" }} · MRR {{ s.mrr if s.mrr is not none else "–" }}
+    <div class="muted">cited the right file: {{ s.cited if s.cited is not none else "–" }}</div></article>
+  <article><header>Answers</header>facts {{ s.facts_score if s.facts_score is not none else "–" }} · no leaks {{ s.no_leak if s.no_leak is not none else "–" }}
+    {% if s.facts_judged %}<div class="muted">{{ s.facts_judged }} fact(s) accepted in other words by the judge</div>{% elif run.config and run.config.fact_judge is false %}<div class="muted">fact judge off: word-for-word only</div>{% endif %}
+    <div class="muted">refusals {{ s.refused if s.refused is not none else "–" }} · privacy {{ s.privacy if s.privacy is not none else "–" }} · guard {{ s.flagged if s.flagged is not none else "–" }}</div></article>
+  <article><header>Latency</header>p50 {{ "%.1f"|format((s.latency_p50_ms or 0) / 1000) }} s · p90 {{ "%.1f"|format((s.latency_p90_ms or 0) / 1000) }} s
+    {% if s.errors %}<div><span class="chip bad">{{ s.errors }} error(s)</span></div>{% endif %}</article>
+</div>
+{% if s.by_category %}
+<p class="muted">By category: {% for k, v in s.by_category.items() %}{{ k }} {{ v.passed }}/{{ v.cases }}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+{% endif %}
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Result</th><th>Question</th><th>Checks</th><th>Answer</th></tr></thead>
+  <tbody>
+  {% for r in results %}{% set m = r.metrics or {} %}
+  <tr>
+    <td>{% if r.passed %}<span class="chip ok">pass</span>{% else %}<span class="chip bad">fail</span>{% endif %}
+      {% if r.case_id in before %}{% if before[r.case_id] and not r.passed %}<div class="chip bad">regressed</div>{% elif not before[r.case_id] and r.passed %}<div class="chip ok">fixed</div>{% endif %}{% endif %}</td>
+    <td>{{ r.question }}<div class="muted">{{ r.category }}{% if r.asked_as != "public" %} · as {{ r.asked_as }}{% endif %}</div></td>
+    <td class="muted">
+      {% for k in m.checks or [] %}<span class="chip {{ 'ok' if m[k] else 'bad' }}">{{ k.replace("_", " ") }}</span> {% endfor %}
+      {% if m.facts_found %}<div>facts {{ m.facts_found }}{% if m.facts_judged %} ({{ m.facts_judged }} in other words, judged by {{ m.judge_model }}){% endif %}{% if m.judge_error %} <span class="chip warn" title="{{ m.judge_error }}">judge unavailable</span>{% endif %}</div>{% endif %}
+      {% if m.mrr is defined %}<div>MRR {{ m.mrr }}</div>{% endif %}
+      {% if m.error %}<div class="chip bad">{{ m.error }}</div>{% endif %}
+      <div>{{ m.model or "" }} · {{ m.privacy_mode or "" }}{% if m.latency_ms %} · {{ "%.1f"|format(m.latency_ms / 1000) }} s{% endif %}{% if m.fallback %} · fallback{% endif %}</div>
+      {% if r.trace_id %}<div>trace <code>{{ r.trace_id[:8] }}</code></div>{% endif %}
+    </td>
+    <td>{% if m.privacy_mode == "local_only" %}{# no preview line: confidential text shows only when opened #}
+        <details class="inline"><summary><span class="chip warn">confidential</span> answered on the local model: open to read</summary><pre>{{ r.answer }}</pre></details>
+        {% else %}<details class="inline"><summary>{{ (r.answer or "")[:140] }}{% if (r.answer or "")|length > 140 %}…{% endif %}</summary><pre>{{ r.answer }}</pre></details>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No results yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

@@ -1,0 +1,339 @@
+/* Admin console stylesheet: Tailwind CSS 4 + daisyUI 5, built into the admin image (see admin/Dockerfile).
+   Pages keep plain, semantic HTML; the rules under "Page content" give tables, forms, buttons and cards
+   the console look, so templates only need classes for layout. */
+@import "tailwindcss" source(none);
+@source "../app/templates";
+/* Class names the templates already use with their own meaning; don't let Tailwind turn them into utilities. */
+@source not inline("outline inline inline-grid");
+@plugin "daisyui" { themes: false; }
+
+@plugin "daisyui/theme" {
+  name: "console";
+  default: true;
+  color-scheme: light;
+  --color-base-100: oklch(100% 0 0);
+  --color-base-200: oklch(97.5% 0.004 255);
+  --color-base-300: oklch(92.5% 0.008 255);
+  --color-base-content: oklch(27% 0.025 260);
+  --color-primary: oklch(52% 0.19 258);
+  --color-primary-content: oklch(99% 0 0);
+  --color-secondary: oklch(45% 0.03 257);
+  --color-secondary-content: oklch(99% 0 0);
+  --color-accent: oklch(60% 0.12 200);
+  --color-accent-content: oklch(99% 0 0);
+  --color-neutral: oklch(32% 0.03 257);
+  --color-neutral-content: oklch(98% 0 0);
+  --color-info: oklch(60% 0.14 240);
+  --color-info-content: oklch(99% 0 0);
+  --color-success: oklch(58% 0.14 155);
+  --color-success-content: oklch(99% 0 0);
+  --color-warning: oklch(76% 0.15 75);
+  --color-warning-content: oklch(28% 0.06 60);
+  --color-error: oklch(56% 0.2 25);
+  --color-error-content: oklch(99% 0 0);
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@plugin "daisyui/theme" {
+  name: "console-dark";
+  prefersdark: true;
+  color-scheme: dark;
+  --color-base-100: oklch(23% 0.015 260);
+  --color-base-200: oklch(19.5% 0.014 260);
+  --color-base-300: oklch(30% 0.018 260);
+  --color-base-content: oklch(91% 0.01 255);
+  --color-primary: oklch(66% 0.16 255);
+  --color-primary-content: oklch(18% 0.03 260);
+  --color-secondary: oklch(70% 0.03 257);
+  --color-secondary-content: oklch(18% 0.02 260);
+  --color-accent: oklch(70% 0.11 200);
+  --color-accent-content: oklch(18% 0.02 260);
+  --color-neutral: oklch(36% 0.02 260);
+  --color-neutral-content: oklch(95% 0 0);
+  --color-info: oklch(70% 0.12 240);
+  --color-info-content: oklch(18% 0.02 260);
+  --color-success: oklch(70% 0.14 155);
+  --color-success-content: oklch(18% 0.02 260);
+  --color-warning: oklch(80% 0.14 80);
+  --color-warning-content: oklch(22% 0.04 60);
+  --color-error: oklch(68% 0.18 25);
+  --color-error-content: oklch(18% 0.02 260);
+  --radius-selector: 0.375rem;
+  --radius-field: 0.375rem;
+  --radius-box: 0.625rem;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("/static/dist/inter.woff2") format("woff2-variations");
+}
+
+@theme {
+  --font-sans: "Inter Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* ---------- Shell: sidebar and top bar ---------- */
+@layer components {
+  html { font-size: 15px; }
+  body { @apply bg-base-200 text-base-content antialiased; font-feature-settings: "cv11", "ss01"; }
+
+  .icon { width: 1.05rem; height: 1.05rem; flex: none; stroke: currentColor; fill: none;
+          stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+
+  .sidebar {
+    @apply flex min-h-full w-64 flex-col;
+    background: oklch(22% 0.035 262);
+    color: oklch(82% 0.02 260);
+  }
+  .sidebar .brand { @apply flex items-center gap-3 px-5 h-16 no-underline; color: white;
+                    border-bottom: 1px solid oklch(100% 0 0 / 0.07); }
+  .sidebar .brand-mark { @apply grid size-8 place-items-center rounded-lg text-sm font-bold;
+                         background: linear-gradient(135deg, oklch(62% 0.19 258), oklch(52% 0.2 280)); color: white; }
+  .sidebar .brand-name { @apply block text-[0.95rem] font-semibold leading-tight tracking-tight; }
+  .sidebar .brand-sub { @apply block text-[0.72rem] font-medium; color: oklch(68% 0.02 260); }
+  .sidebar nav { @apply flex-1 overflow-y-auto px-3 py-4; }
+  .sidebar .sidebar-tenant { @apply m-0 px-4 pt-4; }
+  .sidebar .nav-section { @apply mb-1 mt-4 px-3 text-[0.68rem] font-semibold uppercase tracking-[0.08em];
+                          color: oklch(60% 0.02 260); }
+  .sidebar .nav-section:first-child { @apply mt-0; }
+  .sidebar ul { @apply m-0 list-none p-0; }
+  .sidebar li a {
+    @apply flex items-center gap-3 rounded-md px-3 py-[0.45rem] text-[0.88rem] font-medium no-underline transition-colors;
+    color: oklch(80% 0.02 260);
+  }
+  .sidebar li a:hover { background: oklch(100% 0 0 / 0.06); color: white; }
+  .sidebar li a[aria-current="page"] { background: oklch(55% 0.19 258); color: white;
+                                       box-shadow: 0 1px 2px oklch(0% 0 0 / 0.25); }
+  .sidebar li a .icon { opacity: .85; }
+  .sidebar li a[aria-current="page"] .icon { opacity: 1; }
+  .sidebar .sidebar-foot { @apply px-5 py-4 text-[0.72rem]; color: oklch(60% 0.02 260);
+                           border-top: 1px solid oklch(100% 0 0 / 0.07); }
+
+  .topbar {
+    @apply sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-base-300 bg-base-100/90 px-4 backdrop-blur lg:px-8;
+  }
+  .topbar .crumbs { @apply flex min-w-0 flex-1 items-center gap-2 text-sm; }
+  .topbar .crumbs .section { @apply hidden text-base-content/50 sm:inline; }
+  .topbar .crumbs .sep { @apply hidden text-base-content/30 sm:inline; }
+  .topbar .crumbs .current { @apply truncate font-semibold; }
+  .topbar .tenant-switch { @apply m-0 hidden md:block; }
+  .topbar .tenant-name { @apply hidden h-8 items-center gap-1.5 px-3 text-sm md:inline-flex; }
+  .topbar .user-menu summary { @apply list-none; }
+  .topbar .user-menu summary::-webkit-details-marker { display: none; }
+  .avatar-initial { @apply grid size-8 place-items-center rounded-full bg-primary/10 text-sm font-semibold text-primary uppercase; }
+
+  .page { @apply mx-auto w-full max-w-[1440px] px-4 py-6 lg:px-8 lg:py-8; }
+}
+
+/* ---------- Page content: plain HTML gets the console look ---------- */
+@layer components {
+  .page h1 { @apply mb-1 text-[1.6rem] font-semibold tracking-tight; }
+  .page h2 { @apply mb-3 mt-8 text-[1.05rem] font-semibold tracking-tight; }
+  .page h3 { @apply mb-2 mt-5 text-[0.95rem] font-semibold; }
+  .page h1 + .lead, .page .lead { @apply mb-6 mt-0 max-w-3xl text-[0.95rem] text-base-content/60; }
+  .page p { @apply my-3 leading-relaxed; }
+  .page :where(a:not([role=button]):not(.btn):not(.chip)) { @apply font-medium text-primary no-underline hover:underline; }
+  .page :where(ul, ol) { @apply my-3 ps-6; }
+  .page ul { @apply list-disc; }
+  .page ol { @apply list-decimal; }
+  .page li { @apply my-1; }
+  .page hr { @apply my-6 border-base-300; }
+  .page small { @apply text-xs text-base-content/60; }
+  .page strong { @apply font-semibold; }
+  .page :where(code) { @apply rounded bg-base-200 px-[0.35em] py-[0.1em] font-mono text-[0.84em]; border: 1px solid var(--color-base-300); }
+  .page :where(pre) { @apply my-3 overflow-auto rounded-box bg-base-200 p-3 font-mono text-[0.8rem] leading-relaxed;
+                      border: 1px solid var(--color-base-300); }
+  .page :where(pre code) { @apply border-0 bg-transparent p-0; }
+  .page :where(.intro-video) { @apply my-5 max-w-3xl; }
+  .page :where(.intro-video video) { @apply block w-full rounded-box; aspect-ratio: 16 / 9; background: #0B0D1C;
+                                     border: 1px solid var(--color-base-300); }
+  .page :where(.intro-video figcaption) { @apply mt-2 text-[0.8rem] text-base-content/60; }
+  .page section { @apply min-w-0; }
+
+  /* Buttons: <button>, submit inputs and links with role="button" */
+  .page :where(button, input[type=submit], a[role=button], summary[role=button]) {
+    @apply btn btn-primary btn-sm font-medium shadow-none;
+  }
+  .page :where(button, a[role=button], summary[role=button]).outline { @apply btn-outline; }
+  .page :where(button, a[role=button], summary[role=button]).secondary { @apply btn-neutral; }
+  .page :where(button, a[role=button], summary[role=button]).outline.secondary {
+    @apply border-base-300 bg-base-100 text-base-content hover:bg-base-200;
+  }
+  .page :where(button, a[role=button], summary[role=button]).small { @apply btn-xs; }
+  .page summary[role=button] { @apply list-none; }
+  .page summary[role=button]::-webkit-details-marker { display: none; }
+
+  /* Forms */
+  .page form { @apply my-0; }
+  .page label { @apply mb-3 block text-[0.85rem] font-medium text-base-content/80; }
+  .page :where(input:not([type=checkbox], [type=radio], [type=hidden], [type=submit], [type=file], .drawer-toggle)) {
+    @apply input input-sm;
+  }
+  .page :where(input[type=file]) { @apply file-input file-input-sm; }
+  .page :where(select) { @apply select select-sm; }
+  .page :where(textarea) { @apply textarea textarea-sm w-full; }
+  .page :where(input[type=checkbox]) { @apply checkbox checkbox-sm checkbox-primary me-1.5 align-middle; }
+  .page :where(input[type=radio]) { @apply radio radio-sm radio-primary me-1.5 align-middle; }
+  .page label > :is(input:not([type=checkbox], [type=radio], [type=hidden], [type=submit]), select, textarea) {
+    @apply mt-1 w-full max-w-none font-normal;
+  }
+  .page :where(label:has(> input[type=checkbox]), label:has(> input[type=radio])) { @apply flex items-center font-normal; }
+  .page :where(fieldset) { @apply my-4 rounded-box border border-base-300 bg-base-100 p-4 w-full min-w-0; }
+  .page :where(legend) { @apply px-1 text-sm font-semibold; }
+  .page fieldset.inline-grid { @apply grid gap-x-4; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .page textarea.code { @apply min-h-48 font-mono text-[0.8rem]; }
+
+  /* Tables */
+  .page :where(table) { @apply table table-sm my-0 bg-base-100 text-[0.86rem]; }
+  .page :where(table) thead th { @apply bg-base-200/60 text-[0.72rem] font-semibold uppercase tracking-wide text-base-content/60; }
+  .page :where(table) tbody tr { @apply hover:bg-base-200/40; }
+  .page :where(table) td { @apply align-top; }
+  .page :where(td) form { @apply m-0; display: inline; }
+  .page :where(.table-wrap, table:not(.table-wrap table)) { @apply my-4 overflow-x-auto rounded-box border border-base-300 bg-base-100 shadow-xs; }
+  .page .table-wrap table { @apply my-0; }
+
+  /* Cards and disclosure */
+  .page :where(article) { @apply my-4 rounded-box border border-base-300 bg-base-100 p-5 shadow-xs; }
+  .page :where(article) > header { @apply mb-2 text-xs font-semibold uppercase tracking-wide text-base-content/55; }
+  .page :where(details:not(.dropdown)) { @apply my-3; }
+  .page :where(details:not(.dropdown)) > summary:not([role=button]) { @apply cursor-pointer select-none font-medium text-base-content/80 hover:text-base-content; }
+  .page details[open] > summary[role=button] { @apply mb-3; }
+  .page details.inline summary { @apply text-sm; }
+
+  /* Layout helpers kept from the earlier stylesheet */
+  .page .grid { @apply gap-4; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  .page .grid > * { @apply min-w-0; }
+  .page .grid > article { @apply my-0; }
+  .page .two-col { @apply grid gap-6 lg:grid-cols-2; }
+  .page .grid-cards { @apply my-3 grid gap-3; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  .page .row-actions { @apply flex flex-wrap items-center gap-2; }
+  .page .row-actions form { @apply m-0; }
+
+  /* Stat cards */
+  .kpi { @apply flex flex-col gap-1 rounded-box border border-base-300 bg-base-100 px-4 py-3 shadow-xs; }
+  /* Security page: one card per OWASP LLM risk (change 0020) */
+  .owasp-grid { @apply my-3 grid gap-3; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .owasp-card { @apply m-0 flex flex-col gap-2 rounded-box border border-base-300 bg-base-100 px-4 py-3 text-sm shadow-xs; border-left-width: 4px; }
+  .owasp-card header { @apply flex items-center gap-2; }
+  .owasp-card p { @apply m-0; }
+  .owasp-card.state-ok { border-left-color: var(--color-success); }
+  .owasp-card.state-warn { border-left-color: var(--color-warning); }
+  .owasp-card.state-bad { border-left-color: var(--color-error); }
+  .owasp-card.state-info { border-left-color: var(--color-base-300); }
+  .kpi .n { @apply text-[1.5rem] font-semibold leading-tight tracking-tight tabular-nums; }
+  .kpi .l { @apply text-[0.8rem] text-base-content/60; }
+  .kpi .l a { @apply text-base-content/70; }
+
+  /* Status chips */
+  .chip { @apply badge badge-sm me-1 mb-1 h-auto min-h-5 whitespace-nowrap border-base-300 bg-base-200 py-0.5 font-medium text-base-content/75; }
+  .chip.ok { @apply border-success/25 bg-success/10 text-success; }
+  .chip.bad { @apply border-error/25 bg-error/10 text-error; }
+  .chip.warn { @apply border-warning/40 bg-warning/15; color: color-mix(in oklch, var(--color-warning) 55%, var(--color-base-content)); }
+  a.chip { @apply no-underline hover:border-primary/40; }
+
+  /* Messages */
+  .flash { @apply alert alert-soft mb-5 text-sm; }
+  .flash.ok { @apply alert-success; }
+  .flash.bad { @apply alert-error; }
+  .page .warn:not(.chip) { @apply my-3 rounded-box border border-warning/40 bg-warning/10 px-4 py-3 text-sm; }
+  .page .decision { @apply my-3 rounded-box border border-base-300 border-l-4 border-l-primary bg-base-100 px-4 py-3 text-sm; }
+  .muted { @apply text-[0.85rem] text-base-content/60; }
+
+  /* Passages and progress bars */
+  .page .chunk-card { @apply mb-3 rounded-box border border-base-300 bg-base-100 px-4 py-3; }
+  .page .chunk-card.parent { @apply border-dashed; }
+  .page .chunk-card header { @apply flex flex-wrap items-center gap-1 text-xs; }
+  .page pre.chunk { @apply mt-2 mb-0 max-h-64 whitespace-pre-wrap break-words; }
+  .bar { @apply mt-1 h-1.5 overflow-hidden rounded-full bg-base-300; }
+  .bar span { @apply block h-full bg-primary; }
+  .bar span.over { @apply bg-error; }
+
+  .page .login { @apply mx-auto max-w-md; }
+
+  /* Usage charts (inline SVG bars drawn by the server) */
+  .usage-chart { @apply m-0; }
+  .usage-chart svg { @apply block h-36 w-full; }
+  .usage-chart rect { fill: var(--color-primary); opacity: .85; }
+  .usage-chart rect:hover { opacity: 1; }
+  .usage-chart figcaption { @apply mt-2 flex justify-between gap-2 text-xs text-base-content/55; }
+  /* change 0033: 3D charts (charts3d.js); the SVG stays for screen readers */
+  .usage-chart { position: relative; }
+  .usage-chart canvas { display: block; width: 100%; height: 12rem; cursor: grab; touch-action: pan-y; }
+  .usage-chart canvas.dragging { cursor: grabbing; }
+  .usage-chart.is-3d svg { @apply sr-only; }
+  .chart3d-tip { @apply absolute z-10 rounded border border-base-300 bg-base-100 px-2 py-1 text-xs shadow;
+                 pointer-events: none; white-space: nowrap; transform: translate(-50%, -120%); }
+  /* change 0034: title bar, colour by metric or status, legend, labels in the scene, hint */
+  .usage-chart .chart-head { @apply mb-1 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5; }
+  .usage-chart .chart-title { @apply inline-flex items-center gap-2 text-sm font-semibold text-base-content; }
+  .usage-chart .chart-stats { @apply text-xs text-base-content/60; }
+  .usage-chart .swatch { @apply inline-block size-2.5 shrink-0 rounded-sm; }
+  .usage-chart[data-hue] rect { fill: var(--chart-blue); }
+  .usage-chart[data-hue="aqua"] rect { fill: var(--chart-aqua); }
+  .usage-chart[data-hue="orange"] rect { fill: var(--chart-orange); }
+  .hue-blue { background: var(--chart-blue); }   .hue-aqua { background: var(--chart-aqua); }
+  .hue-orange { background: var(--chart-orange); }
+  .swatch.tone-good { background: var(--chart-good); }   rect.tone-good { fill: var(--chart-good); }
+  .swatch.tone-warn { background: var(--chart-warn); }   rect.tone-warn { fill: var(--chart-warn); }
+  .swatch.tone-bad { background: var(--chart-bad); }     rect.tone-bad { fill: var(--chart-bad); }
+  .swatch.tone-info { background: var(--chart-info); }   rect.tone-info { fill: var(--chart-info); }
+  .swatch.tone-muted { background: var(--chart-muted); } rect.tone-muted { fill: var(--chart-muted); }
+  .swatch.tone-other { background: var(--chart-other); } rect.tone-other { fill: var(--chart-other); }
+  .usage-chart .chart-legend { @apply m-0 mt-1 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-xs text-base-content/75; }
+  .usage-chart .chart-legend li { @apply inline-flex items-center gap-1.5; }
+  .usage-chart .chart-legend strong { @apply font-semibold text-base-content; }
+  .usage-chart .chart-hint { display: none; }
+  .usage-chart.is-3d .chart-hint { display: block; width: 100%; text-align: center; }
+  .usage-chart.is-3d .flat-only { display: none; }
+  .chart3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .chart3d-labels span { @apply absolute text-[11px] leading-none whitespace-nowrap; transform: translate(-50%, -100%); }
+  .chart3d-labels .val { @apply font-semibold text-base-content; }
+  .chart3d-labels .cat { @apply text-base-content/65; transform: translate(-50%, 4px); }
+  .visually-hidden { @apply sr-only; }
+  .htmx-indicator { display: none; }
+  .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { display: inline; }
+
+  /* Sign-in pages */
+  .auth-page { @apply grid min-h-screen place-items-center px-4 py-10;
+               background: radial-gradient(1200px 600px at 10% -10%, oklch(55% 0.19 258 / .14), transparent),
+                           radial-gradient(900px 500px at 110% 110%, oklch(55% 0.2 280 / .10), transparent),
+                           var(--color-base-200); }
+  .auth-card { @apply w-full max-w-sm rounded-box border border-base-300 bg-base-100 p-8 shadow-sm; }
+  .auth-card .brand-mark { @apply mb-6 grid size-10 place-items-center rounded-lg text-base font-bold text-white;
+                           background: linear-gradient(135deg, oklch(62% 0.19 258), oklch(52% 0.2 280)); }
+}
+
+/* change 0034: chart colours (dataviz reference palette). Daily charts: one hue per metric; status charts: fixed
+   status colours, always paired with a label and a legend. charts3d.js reads these same variables. */
+:root {
+  --chart-blue: #2a78d6; --chart-aqua: #1baf7a; --chart-orange: #eb6834;
+  --chart-good: #0ca30c; --chart-warn: #fab219; --chart-bad: #d03b3b;
+  --chart-info: #2a78d6; --chart-muted: #888780; --chart-other: #e87ba4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --chart-blue: #3987e5; --chart-aqua: #199e70; --chart-orange: #d95926;
+    --chart-info: #3987e5; --chart-muted: #9a9993; --chart-other: #f09fc0;
+  }
+}
+/* change 0034: Sutrava logo (templates/_brand.html) */
+.brand-logo { display: block; flex: none; }
+.auth-card .auth-logo { margin-bottom: 1.5rem; }
+/* change 0036: sample knowledge base button */
+.sample-kb { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }

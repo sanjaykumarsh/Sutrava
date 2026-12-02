@@ -1,0 +1,77 @@
+{# Charts shared by the Usage page and the dashboard.
+   Change 0033: each figure also carries its points as JSON (data-chart3d); /static/dist/charts3d.js draws them in
+   3D with three.js. The SVG stays: screen readers read it, and it is what shows without WebGL or with reduced motion.
+   Change 0034: a title bar with key figures, colour by metric (daily) or by status (with a legend), and a hint. #}
+{% macro _chart3d(points, label) -%}
+  data-chart3d='{{ points|tojson }}' data-label="{{ label }}"
+{%- endmacro %}
+
+{% macro _num(v) -%}
+  {{ "{:,}".format(v|int) if v == v|int else "{:,.2f}".format(v|float) }}
+{%- endmacro %}
+
+{# status -> colour role (CSS --chart-<tone>); anything unknown is "other" #}
+{% set TONES = {"succeeded": "good", "active": "good", "done": "good", "ready": "good", "indexed": "good",
+                "completed": "good", "running": "warn", "processing": "warn", "parsing": "warn", "embedding": "warn",
+                "failed": "bad", "error": "bad", "queued": "info", "pending": "info",
+                "cancelled": "muted", "deleted": "muted", "skipped": "muted"} %}
+
+{% macro _hint() -%}
+  <span class="chart-hint">Drag to turn · hover or tap for values</span>
+{%- endmacro %}
+
+{% macro bars(series, key, label, hue="blue") %}
+  {# one bar per day; height scaled to the busiest day #}
+  {% set values = series|map(attribute=key)|list %}
+  {% set top = (values|max) or 1 %}
+  {% set n = series|length %}
+  {% set w = 100.0 / n %}
+  {% set busiest = series|selectattr(key, "equalto", values|max)|first %}
+  {% set points = [] %}
+  {% for d in series %}{% set _ = points.append({"label": d.date.strftime("%d %b"), "value": d[key]|float}) %}{% endfor %}
+  <figure class="usage-chart" aria-label="{{ label }} per day" {{ _chart3d(points, label) }} data-hue="{{ hue }}">
+    <div class="chart-head">
+      <span class="chart-title"><span class="swatch hue-{{ hue }}" aria-hidden="true"></span>{{ label }} per day</span>
+      <span class="chart-stats">last {{ n }} days · total {{ _num(values|sum) }}{% if values|max %} · busiest {{ _num(values|max) }} on {{ busiest.date.strftime("%d %b") }}{% endif %} · latest {{ _num(values[-1]) }}</span>
+    </div>
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img">
+      <title>{{ label }} per day</title>
+      {% for d in series %}
+        {% set h = 38.0 * d[key] / top %}
+        <rect x="{{ loop.index0 * w + w * 0.12 }}" y="{{ 40 - h }}" width="{{ w * 0.76 }}" height="{{ h if d[key] else 0 }}"
+              rx="0.6"><title>{{ d.date }}: {{ d[key] }}</title></rect>
+      {% endfor %}
+    </svg>
+    <figcaption><span class="flat-only">{{ series[0].date.strftime("%d %b") }}</span><span class="flat-only">{{ label }} per day · busiest {{ top }}</span><span class="flat-only">{{ series[-1].date.strftime("%d %b") }}</span>{{ _hint() }}</figcaption>
+  </figure>
+  <script type="module" src="/static/dist/charts3d.js"></script>
+{% endmacro %}
+
+{% macro cat_bars(items, label) %}
+  {# one bar per status (items: [{"label", "value"}]), coloured by status; height scaled to the largest #}
+  {% set top = (items|map(attribute="value")|max) or 1 %}
+  {% set total = items|sum(attribute="value") %}
+  {% set w = 100.0 / (items|length or 1) %}
+  {% set points = [] %}
+  {% for i in items %}{% set _ = points.append({"label": i.label, "value": i.value|float,
+                                                 "tone": TONES.get(i.label|lower, "other")}) %}{% endfor %}
+  <figure class="usage-chart" aria-label="{{ label }} by status" {{ _chart3d(points, label) }}>
+    <div class="chart-head">
+      <span class="chart-title">{{ label }} by status</span>
+      <span class="chart-stats">total {{ _num(total) }}</span>
+    </div>
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" role="img">
+      <title>{{ label }} by status</title>
+      {% for i in items %}
+        {% set h = 38.0 * i.value / top %}
+        <rect class="tone-{{ points[loop.index0].tone }}" x="{{ loop.index0 * w + w * 0.12 }}" y="{{ 40 - h }}"
+              width="{{ w * 0.76 }}" height="{{ h if i.value else 0 }}" rx="0.6"><title>{{ i.label }}: {{ i.value }}</title></rect>
+      {% endfor %}
+    </svg>
+    <ul class="chart-legend">
+      {% for p in points %}<li><span class="swatch tone-{{ p.tone }}" aria-hidden="true"></span>{{ p.label }} <strong>{{ _num(items[loop.index0].value) }}</strong></li>{% endfor %}
+    </ul>
+    <figcaption>{{ _hint() }}</figcaption>
+  </figure>
+  <script type="module" src="/static/dist/charts3d.js"></script>
+{% endmacro %}

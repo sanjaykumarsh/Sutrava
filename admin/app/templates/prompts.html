@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Prompts{% endblock %}
+{% block content %}
+<div class="row-actions" style="justify-content: space-between">
+  <div>
+    <h1>Prompts</h1>
+    <p class="lead">Langfuse is the system of record: every edit is a new Langfuse version, and the version labelled
+      <code>production</code> is copied here so the platform keeps working if Langfuse is down.</p>
+  </div>
+  <div class="row-actions">
+    {% if prompts_url %}<a role="button" class="outline small" href="{{ prompts_url }}" target="_blank" rel="noopener">Open in Langfuse ↗</a>{% endif %}
+    <a role="button" class="small" href="/prompts/edit">New prompt</a>
+  </div>
+</div>
+
+{% if lf.ok %}
+  <div class="flash ok">Connected to Langfuse {{ lf.version }}{% if lf.project %}, project <strong>{{ lf.project.name }}</strong>{% endif %} at <code>{{ lf.host }}</code>.</div>
+{% else %}
+  <div class="flash bad">
+    <strong>Langfuse not connected:</strong> {{ lf.error }}<br>
+    In Langfuse ({{ lf.public_url or "http://localhost:3000" }}), open your project → Settings → API Keys → Create new API keys.
+    Put them in <code>.env</code> as <code>LANGFUSE_PUBLIC_KEY</code> and <code>LANGFUSE_SECRET_KEY</code>, then run
+    <code>docker compose up -d admin</code>. Until then, prompts are saved locally only.
+  </div>
+{% endif %}
+{% if lf_error %}<div class="flash bad">{{ lf_error }}</div>{% endif %}
+
+{% if lf.ok and rows|selectattr("state", "equalto", "missing")|list %}
+<form method="post" action="/prompts/push-all">
+  <button type="submit" class="outline">Import all local prompts into Langfuse as production</button>
+</form>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Prompt</th><th>Scope</th><th>Local (used by the platform)</th><th>Langfuse</th><th>Status</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr>
+    <td><strong>{{ r.name }}</strong><div class="muted"><code>{{ r.lf_name }}</code></div>
+      <details class="inline"><summary>Template</summary><pre class="chunk">{{ r.template }}</pre></details></td>
+    <td>{% if r.tenant_id %}<span class="chip warn">{{ slug }} override</span>{% else %}<span class="chip">global</span>{% endif %}</td>
+    <td>v{{ r.version }}{% if r.langfuse_version %} <span class="muted">= Langfuse v{{ r.langfuse_version }}</span>{% endif %}
+      {% if r.synced_at %}<div class="muted">synced {{ r.synced_at.strftime("%Y-%m-%d %H:%M") }}</div>{% endif %}</td>
+    <td>{% if r.remote %}{{ r.remote.versions|length }} version(s)
+        {% for l in r.remote.labels %}<span class="chip">{{ l }}</span>{% endfor %}
+        {% if r.production %}<div class="muted">production = v{{ r.production.version }}</div>{% endif %}
+        {% if r.ui_url %}<div><a href="{{ r.ui_url }}" target="_blank" rel="noopener">View ↗</a></div>{% endif %}
+      {% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>
+      {% if r.state == "in_sync" %}<span class="chip ok">in sync</span>
+      {% elif r.state == "differs" %}<span class="chip warn">Langfuse production differs</span>
+      {% elif r.state == "missing" %}<span class="chip warn">not in Langfuse</span>
+      {% elif r.state == "no_production" %}<span class="chip warn">no production label</span>
+      {% else %}<span class="chip">local only</span>{% endif %}
+    </td>
+    <td class="row-actions">
+      <a href="/prompts/edit?prompt_id={{ r.id }}">Edit</a>
+      {% if not r.tenant_id %}<a href="/prompts/edit?prompt_id={{ r.id }}&override=1">Override for {{ slug }}</a>{% endif %}
+      {% if lf.ok %}
+        {% if r.state in ("differs", "no_production") and r.remote %}
+        <form method="post" action="/prompts/pull"><input type="hidden" name="lf_name" value="{{ r.lf_name }}">
+          <button class="small" type="submit" {% if r.state == "no_production" %}disabled{% endif %}>Pull production</button></form>
+        {% endif %}
+        {% if r.state in ("missing", "differs") %}
+        <form method="post" action="/prompts/push"><input type="hidden" name="prompt_id" value="{{ r.id }}"><input type="hidden" name="promote" value="1">
+          <button class="small outline" type="submit" onclick="return confirm('Create a new Langfuse version from the local text and label it production?')">Push as production</button></form>
+        {% endif %}
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if remote_only %}
+<h2>In Langfuse only</h2>
+<p class="muted">Prompts under <code>rag/</code> that don't exist locally yet.</p>
+<table>
+  <thead><tr><th>Name</th><th>Versions</th><th>Labels</th><th></th></tr></thead>
+  <tbody>
+  {% for p in remote_only %}
+  <tr><td><code>{{ p.name }}</code></td><td>{{ p.versions|length }}</td>
+    <td>{% for l in p.labels %}<span class="chip">{{ l }}</span>{% endfor %}</td>
+    <td><form method="post" action="/prompts/pull"><input type="hidden" name="lf_name" value="{{ p.name }}">
+      <button class="small" type="submit" {% if "production" not in p.labels %}disabled title="No production label"{% endif %}>Import</button></form></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2>How prompt changes flow</h2>
+<ol class="muted">
+  <li>Edit here (or in the Langfuse playground). Each save is a new Langfuse version.</li>
+  <li>Save as <code>staging</code> to test it, or as <code>production</code> to use it immediately.</li>
+  <li>When production changes in Langfuse, press <em>Pull production</em> so the platform's copy matches.</li>
+  <li>The query API records which version answered each question (<code>messages.langfuse_prompt</code>) and links its trace (<code>messages.trace_id</code>).</li>
+</ol>
+{% endblock %}

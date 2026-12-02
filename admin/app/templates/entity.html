@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ e.canonical_name }}{% endblock %}
+{% block content %}
+<p><a href="/kbs/{{ e.kb_id }}/graph">← Knowledge graph</a></p>
+<h1>{{ e.canonical_name }} <span class="chip">{{ e.type }}</span></h1>
+{% if e.description %}<p class="lead">{{ e.description }}</p>{% endif %}
+<p>{% if e.aliases %}Also known as: {% for a in e.aliases %}<span class="chip">{{ a }}</span>{% endfor %}{% endif %}
+  {% if wiki %} · <a href="/wiki/{{ wiki.id }}">Wiki page: {{ wiki.title }}</a>{% endif %}</p>
+<p class="muted">Visible to: {% for a in e.acl %}<span class="chip">{{ a }}</span>{% endfor %} (anyone who can see a passage that mentions it)</p>
+
+<h2>Relationships ({{ relations|length }})</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>From</th><th>Relationship</th><th>To</th><th>Evidence</th></tr></thead>
+  <tbody>
+  {% for r in relations %}
+  <tr>
+    <td>{% if r.source_id == e.id %}<strong>{{ r.source }}</strong>{% else %}<a href="/entities/{{ r.source_id }}">{{ r.source }}</a>{% endif %}</td>
+    <td><span class="chip">{{ r.type|replace("_", " ")|lower }}</span></td>
+    <td>{% if r.target_id == e.id %}<strong>{{ r.target }}</strong>{% else %}<a href="/entities/{{ r.target_id }}">{{ r.target }}</a>{% endif %}</td>
+    <td>{% if r.doc_id %}<a href="/documents/{{ r.doc_id }}">{{ r.doc }}</a><div class="muted">“{{ r.evidence }}…”</div>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">No relationships found.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Mentioned in</h2>
+<table>
+  <thead><tr><th>Document</th><th>Mentions</th><th>Passages</th></tr></thead>
+  <tbody>
+  {% for m in mentions %}
+  <tr><td><a href="/documents/{{ m.doc_id }}">{{ m.doc }}</a>{% if m.classification in ("confidential", "restricted") %} <span class="chip warn">{{ m.classification }}</span>{% endif %}</td>
+    <td>{{ m.n }}</td><td>{{ m.passages }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

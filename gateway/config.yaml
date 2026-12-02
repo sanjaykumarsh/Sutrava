@@ -1,0 +1,39 @@
+# APISIX in front of the query API (change 0019). Standalone mode: routes come from apisix.yaml in this folder,
+# there is no etcd and no admin API or dashboard. Change a route by editing apisix.yaml; APISIX reloads it.
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+
+apisix:
+  node_listen: 9080
+  enable_server_tokens: false        # don't advertise the gateway's version
+  enable_control: false
+  # Docker's DNS, re-asked every few seconds: when the api container is recreated it gets a new address, and a
+  # cached old one could by then belong to another container (it once pointed at the admin console)
+  dns_resolver:
+    - 127.0.0.11
+  dns_resolver_valid: 5
+
+nginx_config:
+  error_log_level: warn
+  http:
+    client_max_body_size: 110m       # the API's own limit is 100 MB per file (MAX_UPLOAD_MB)
+    # no query strings, user agents or headers in the log: keys and questions never end up here
+    access_log_format: '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent $request_time $upstream_status'
+    # The client address (change 0056). Only a reverse proxy at TRUSTED_PROXY (an address or range, set in .env) may
+    # name the real client in X-Forwarded-For; anyone else is known by the connection address. Rate limits and the
+    # API both use this address. The default, 127.0.0.1, trusts nobody: Docker connections never come from it.
+    real_ip_header: X-Forwarded-For
+    real_ip_recursive: "on"
+    real_ip_from:
+      - "${{TRUSTED_PROXY:=127.0.0.1}}"
+
+# only the plugins the routes use are loaded
+plugins:
+  - limit-req
+  - limit-count
+  - proxy-rewrite
+
+# no TCP/UDP (stream) proxying
+stream_plugins: []

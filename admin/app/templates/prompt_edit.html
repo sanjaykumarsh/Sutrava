@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ values.name or "New prompt" }}{% endblock %}
+{% block content %}
+<p><a href="/prompts">← Prompts</a></p>
+<h1>{% if values.existing %}Edit {{ values.name }}{% elif values.name %}Override {{ values.name }} for {{ slug }}{% else %}New prompt{% endif %}</h1>
+{% if not lf_ok %}<div class="warn">Langfuse isn't configured, so this saves a local version only.</div>{% endif %}
+<form method="post" action="/prompts/save">
+  <fieldset class="inline-grid">
+    <label>Name <input name="name" value="{{ values.name }}" required pattern="[a-z][a-z0-9_]{1,60}" {% if values.name %}readonly{% endif %}></label>
+    <label>Scope
+      <select name="scope" {% if values.name %}disabled{% endif %}>
+        <option value="global" {% if values.scope == "global" %}selected{% endif %}>Global (rag/&lt;name&gt;)</option>
+        <option value="tenant" {% if values.scope == "tenant" %}selected{% endif %}>This tenant only (rag/tenants/{{ slug }}/&lt;name&gt;)</option>
+      </select>
+      {% if values.name %}<input type="hidden" name="scope" value="{{ values.scope }}">{% endif %}
+    </label>
+  </fieldset>
+  <label>Template
+    <textarea name="template" class="code" rows="16" spellcheck="false" required>{{ values.template }}</textarea>
+    <small>Use <code>{{ "{{variable}}" }}</code> placeholders. This is the same syntax Langfuse uses, so the playground works too.</small>
+  </label>
+  <label>Change note <input name="commit_message" placeholder="Why this change?"></label>
+  <label><input type="checkbox" name="promote" checked> Label as <strong>production</strong> (the platform uses it straight away). Unchecked saves as <code>staging</code>.</label>
+  <button type="submit">Save new version</button>
+</form>
+{% endblock %}

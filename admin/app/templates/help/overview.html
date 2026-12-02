@@ -1,0 +1,124 @@
+{% extends "help/_layout.html" %}
+{% set help_page = "overview" %}
+{% block help_body %}
+<p class="lead">Sutrava answers questions from your own documents, cites where every answer came from, and
+  only ever uses documents the person asking is allowed to see. It runs entirely on this machine in Docker.</p>
+
+<figure class="intro-video">
+  <video controls preload="none" poster="/static/dist/sutrava-intro.jpg">
+    <source src="/static/dist/sutrava-intro.webm" type="video/webm">
+  </video>
+  <figcaption>Introducing Sutrava, in 36 seconds (no sound).</figcaption>
+</figure>
+
+<h2>What it does</h2>
+<p>RAG stands for <strong>retrieval-augmented generation</strong>: before a language model answers, the platform
+  <em>retrieves</em> the passages from your documents that best match the question, and the model writes its answer
+  from those passages only. Each sentence can be traced back to a numbered source you can open.</p>
+
+<div class="cards">
+  <article>
+    <h3>Ask</h3>
+    <p>People sign in to the <a href="{{ API_URL }}/chat" target="_blank" rel="noopener">chat page</a>, pick a
+      knowledge base and ask in plain language. Answers stream in with <code>[1]</code>-style citations that open
+      the source at the right page.</p>
+  </article>
+  <article>
+    <h3>Add documents</h3>
+    <p>Upload files, whole folders or .zip archives in this console, keep a folder on this PC in sync, or push
+      documents from another program through the API. PDF, Word, PowerPoint, Excel, CSV, HTML, text and scanned
+      images (OCR) are read.</p>
+  </article>
+  <article>
+    <h3>Control access</h3>
+    <p>Every document has a list of who may read it (people and groups) and a classification. The database itself
+      enforces both, so a person never sees passages from a document they can't open.</p>
+  </article>
+  <article>
+    <h3>Keep it private</h3>
+    <p>Confidential and restricted documents are only processed and answered by models running on this machine.
+      Other questions may use cloud models (Gemini, OpenRouter), with a local model as the backup.</p>
+  </article>
+  <article>
+    <h3>Measure quality</h3>
+    <p>Evaluation sets check answers against expected sources and facts, the unanswered-question report shows
+      gaps in your documents, and every answer can be rated 👍 or 👎.</p>
+  </article>
+  <article>
+    <h3>Operate safely</h3>
+    <p>Guardrails quarantine passages that look like prompt injection, nightly backups protect the data,
+      retention rules and legal holds govern deletion, and every admin action is audited.</p>
+  </article>
+</div>
+
+<h2>Who uses what</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Who</th><th>Where</th><th>What they do</th><th>Guide</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Members</strong> (everyone who asks questions)</td><td><a href="{{ API_URL }}/chat" target="_blank" rel="noopener">Chat page</a> ({{ API_URL }}/chat)</td>
+        <td>Ask questions, read sources, browse the wiki, rate answers</td><td><a href="/help/user-guide">User guide</a></td></tr>
+    <tr><td><strong>Admins</strong></td><td>This console (and the chat page)</td>
+        <td>Knowledge bases, documents, people and groups, models, quality, security, backups</td><td><a href="/help/admin-guide">Admin guide</a></td></tr>
+    <tr><td><strong>Programs</strong> (scripts, integrations)</td><td><a href="{{ API_URL }}/docs" target="_blank" rel="noopener">Query and ingest API</a></td>
+        <td>Ask questions and add or remove documents with an API key</td><td><a href="/help/api">API</a></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>How an answer is made, in short</h2>
+<ol>
+  <li><strong>Documents are prepared once.</strong> Each file is read (with OCR for scans), split into passages
+    ("chunks"), and each passage is turned into a vector that captures its meaning.</li>
+  <li><strong>A question is searched.</strong> The platform looks for matching passages both by meaning (vectors)
+    and by keywords, keeps only those the asker may read, and reranks the best ones.</li>
+  <li><strong>A model writes the answer</strong> from those passages only, citing them. If the documents don't
+    cover the question, it says so instead of guessing.</li>
+  <li><strong>The answer is checked</strong> against its sources, and sentences the sources don't support are
+    pointed out.</li>
+</ol>
+<p>The <a href="/help/architecture">Architecture</a> page shows the parts and how data flows between them.</p>
+
+<h2>Words used in this platform</h2>
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Tenant</th><td>A fully separate organisation inside the platform, with its own people, documents and settings. Data never crosses tenants.</td></tr>
+    <tr><th>Tenant admin / platform admin</th><td>A tenant admin manages one tenant in the console: its knowledge bases, documents, people and keys. A platform admin can switch between tenants and also manages the platform itself: tenants, embedding models and backups.</td></tr>
+    <tr><th>Knowledge base</th><td>A collection of documents you ask questions about, for example "Handbook" or "Board minutes". Each has its own settings (chunking, models).</td></tr>
+    <tr><th>Source</th><td>Where a knowledge base's documents come from: uploads, a folder kept in sync, or the wiki.</td></tr>
+    <tr><th>Document / version</th><td>One file. Uploading a changed file to the same path makes a new version; the old passages are replaced.</td></tr>
+    <tr><th>Passage (chunk)</th><td>A piece of a document small enough to search and cite: a section, a page, some table rows.</td></tr>
+    <tr><th>Chunking strategy</th><td>The rule for splitting documents into passages. <em>Automatic</em> picks one per document and records why.</td></tr>
+    <tr><th>Embedding</th><td>A list of numbers representing a passage's meaning, used to find passages similar to a question.</td></tr>
+    <tr><th>Principal</th><td>Who a permission names: <code>user:dana</code>, <code>group:finance</code>, <code>service:hr-sync</code>, or <code>public</code> (everyone in the tenant).</td></tr>
+    <tr><th>ACL</th><td>A document's access list: the principals that may read it.</td></tr>
+    <tr><th>Classification</th><td><code>public</code>, <code>internal</code>, <code>confidential</code> or <code>restricted</code>. The last two never leave this machine.</td></tr>
+    <tr><th>Citation</th><td>A numbered marker in an answer pointing at the passage it came from.</td></tr>
+    <tr><th>Knowledge graph and wiki</th><td>Optional, per knowledge base: people, roles, events and how they relate, extracted from documents and compiled into readable wiki pages.</td></tr>
+    <tr><th>Evaluation set</th><td>Questions with expected sources and facts, run to measure answer quality before and after a change.</td></tr>
+    <tr><th>API key</th><td>A secret starting <code>rag_</code> that lets a program act as one principal, with the <code>query</code> and/or <code>ingest</code> scope.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Where things are</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Address</th><th>What</th></tr></thead>
+  <tbody>
+    <tr><td>http://localhost:5510</td><td>This admin console</td></tr>
+    <tr><td><a href="{{ API_URL }}/chat" target="_blank" rel="noopener">{{ API_URL }}/chat</a></td><td>Chat page for everyone</td></tr>
+    <tr><td><a href="{{ API_URL }}/help" target="_blank" rel="noopener">{{ API_URL }}/help</a></td><td>The user guide, readable without the console</td></tr>
+    <tr><td><a href="{{ API_URL }}/docs" target="_blank" rel="noopener">{{ API_URL }}/docs</a></td><td>Interactive API documentation (Swagger UI)</td></tr>
+    <tr><td>http://localhost:5503</td><td>MinIO console (stored files), for troubleshooting</td></tr>
+    <tr><td>http://localhost:3000</td><td>Langfuse (prompts and traces), when connected</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">Out of the box every port listens on this computer only (127.0.0.1). To offer the chat page and API to
+  other computers, see <a href="/help/admin-guide#network">Admin guide → Other computers</a>; the database, file store
+  and local models always stay on this computer.</p>
+<p class="muted">Sutrava is open source under the Apache License 2.0. The models and services it uses keep their own
+  licences, listed in <code>THIRD_PARTY_NOTICES.md</code> in the repository.</p>
+{% endblock %}

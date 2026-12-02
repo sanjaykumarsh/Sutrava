@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Unanswered questions{% endblock %}
+{% block content %}
+{% set back = "/gaps?days=%s&kb=%s&reason=%s&decided=%s"|format(days, kb, reason, "1" if decided else "") %}
+<h1>Unanswered questions</h1>
+<p class="lead">Questions people asked in chat that the documents didn't answer well, grouped by wording. Use it to find
+  documents worth adding. Answers are never shown here, and who asked is shown only as a count.</p>
+
+<form method="get" action="/gaps" class="row-actions" style="margin-bottom:1rem">
+  <select name="days" aria-label="Period" onchange="this.form.submit()">
+    {% for d in periods %}<option value="{{ d }}" {% if d == days %}selected{% endif %}>Last {{ d }} days</option>{% endfor %}
+  </select>
+  <select name="kb" aria-label="Knowledge base" onchange="this.form.submit()">
+    <option value="">All knowledge bases</option>
+    {% for k in kbs %}<option value="{{ k.id }}" {% if k.id == kb %}selected{% endif %}>{{ k.name }}</option>{% endfor %}
+  </select>
+  <select name="reason" aria-label="Reason" onchange="this.form.submit()">
+    <option value="">Any reason</option>
+    {% for code, label in reasons.items() %}<option value="{{ code }}" {% if code == reason %}selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <label style="margin:0"><input type="checkbox" name="decided" value="1" {% if decided %}checked{% endif %} onchange="this.form.submit()"> Include resolved and ignored</label>
+</form>
+
+<details class="inline" style="margin-bottom:1rem">
+  <summary>What counts as unanswered</summary>
+  <ul class="muted">
+    <li><strong>No sources</strong>: search found nothing the person may read, so no model was asked.</li>
+    <li><strong>Not covered</strong>: the answer says the documents don't cover it, or cites nothing.</li>
+    <li><strong>Weak match</strong>: the answer cites sources, but the best reranker score was below {{ weak }}.</li>
+    <li><strong>👎</strong>: the person marked the answer as not helpful.</li>
+  </ul>
+  <p class="muted">The closest document is what search ranked first. If it's the right document, the problem is ranking or
+    chunking; if it's unrelated, the document is probably missing. Resolve a question after adding what was missing:
+    it comes back if someone asks it again. Ignore it if it's out of scope for these documents.</p>
+</details>
+
+{% if rows %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Question</th><th>Asked</th><th>Why</th><th>Knowledge base</th><th>Closest document</th><th>Last asked</th><th></th></tr></thead>
+  <tbody>
+  {% for g in rows %}
+  <tr>
+    <td style="max-width:32rem">
+      {% if g.confidential %}<details class="inline"><summary><span class="chip warn">confidential conversation</span> open to read</summary>{{ g.question }}</details>
+      {% else %}{{ g.question }}{% endif %}
+      {% if g.asked_again %}<div><span class="chip warn">asked again after it was resolved</span></div>{% endif %}
+      {% if g.decision and not g.asked_again %}<div><span class="chip">{{ g.decision }}</span></div>{% endif %}
+    </td>
+    <td><strong>{{ g.times }}</strong>×<div class="muted">{{ g.askers }} {{ "person" if g.askers == 1 else "people" }}</div></td>
+    <td>{% for code, n in g.reasons.items() %}<span class="chip {{ 'bad' if code in ('no_sources', 'thumbs_down') else 'warn' }}">{{ reasons[code] }}{% if n > 1 %} · {{ n }}{% endif %}</span>{% endfor %}</td>
+    <td>{{ g.kb }}</td>
+    <td>{% if g.closest %}{{ g.closest }}{% if g.closest_score is not none %}<div class="muted">score {{ "%.2f"|format(g.closest_score) }}</div>{% endif %}{% else %}<span class="muted">nothing found</span>{% endif %}</td>
+    <td class="muted">{{ g.last_asked.strftime("%Y-%m-%d %H:%M") }}</td>
+    <td class="row-actions">
+      {% for status, label, style in ([("reopen", "Reopen", "small outline secondary")] if g.decision and not g.asked_again
+                                      else [("resolved", "Resolve", "small outline"), ("ignored", "Ignore", "small outline secondary")]) %}
+      <form method="post" action="/gaps/decide">
+        <input type="hidden" name="kb_id" value="{{ g.kb_id }}"><input type="hidden" name="key" value="{{ g.key }}">
+        <input type="hidden" name="status" value="{{ status }}"><input type="hidden" name="back" value="{{ back }}">
+        <button class="{{ style }}" type="submit">{{ label }}</button>
+      </form>
+      {% endfor %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<article><p style="margin:0">No unanswered questions in the last {{ days }} days{% if kb or reason %} for this filter{% endif %}. 🎉</p></article>
+{% endif %}
+{% endblock %}

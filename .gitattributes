@@ -1,0 +1,6 @@
+# Files run inside Linux containers must keep LF line endings on Windows checkouts
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.webm binary

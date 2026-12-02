@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Chunking preview{% endblock %}
+{% block content %}
+<h1>Chunking preview</h1>
+<p class="lead">See exactly how a strategy splits text, using the same code the ingestion worker runs. Compare two strategies side by side.</p>
+
+{% macro strategy_picker(prefix, label, selected, optional=False) %}
+<fieldset>
+  <legend><strong>{{ label }}</strong></legend>
+  <select name="{{ prefix }}_strategy" class="picker" data-prefix="{{ prefix }}">
+    {% if optional %}<option value="">(none)</option>{% endif %}
+    {% for s in strategies %}
+      <option value="{{ s.id }}" {% if s.id == selected or (not selected and not optional and s.is_default) %}selected{% endif %}>{{ s.name }} ({{ s.method }}){% if s.is_default %}, default{% endif %}</option>
+    {% endfor %}
+    <option value="custom">Custom settings…</option>
+  </select>
+  <div class="custom" id="{{ prefix }}_custom" hidden>
+    <select name="{{ prefix }}_method" class="custom-method" data-prefix="{{ prefix }}">
+      {% for m in METHODS %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+    </select>
+    <textarea name="{{ prefix }}_params" id="{{ prefix }}_params" class="code" rows="6" spellcheck="false">{{ DEFAULT_PARAMS["fixed"]|pretty }}</textarea>
+  </div>
+</fieldset>
+{% endmacro %}
+
+<form hx-post="/preview/run" hx-target="#results" hx-indicator="#spinner">
+  <div class="two-col">
+    {{ strategy_picker("a", "Strategy A", selected.a) }}
+    {{ strategy_picker("b", "Strategy B (optional, to compare)", selected.b, optional=True) }}
+  </div>
+  <label>Use an uploaded text document (read from MinIO)
+    <select name="document_id">
+      <option value="">(paste text below instead)</option>
+      {% for d in docs %}<option value="{{ d.id }}" {% if d.id == selected.doc %}selected{% endif %}>{{ d.title }} ({{ d.byte_size|filesize }})</option>{% endfor %}
+    </select>
+    {% if not docs %}<small>No text documents uploaded yet. Upload .md, .txt, .csv or code files from a knowledge base page.</small>{% endif %}
+  </label>
+  <label>Or paste text
+    <textarea name="text" class="code" rows="10" placeholder="Paste a document here…"></textarea>
+  </label>
+  <button type="submit">Run preview <span id="spinner" class="htmx-indicator">…</span></button>
+</form>
+
+<div id="results"></div>
+
+<script>
+  const defaults = {{ DEFAULT_PARAMS|tojson }};
+  document.querySelectorAll(".picker").forEach(sel => {
+    const toggle = () => { document.getElementById(sel.dataset.prefix + "_custom").hidden = sel.value !== "custom"; };
+    sel.addEventListener("change", toggle); toggle();
+  });
+  document.querySelectorAll(".custom-method").forEach(sel => {
+    const set = () => { document.getElementById(sel.dataset.prefix + "_params").value = JSON.stringify(defaults[sel.value], null, 2); };
+    sel.addEventListener("change", set); set();
+  });
+</script>
+{% endblock %}

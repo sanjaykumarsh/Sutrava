@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Groups{% endblock %}
+{% block content %}
+<h1>Groups {% if tenant_name %}<span class="chip">{{ tenant_name }}</span>{% endif %}</h1>
+<p class="lead">Groups decide who can read what. Put people (and programs or other groups) in a group, then use its key,
+  such as <code>group:finance</code>, in a document's or source's permissions. Everyone in the group, directly or
+  through a group inside it, can then find those documents in chat and search.</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Group</th><th>Key (use in permissions)</th><th>People</th><th>Groups inside</th><th>Documents</th><th></th></tr></thead>
+  <tbody>
+  {% for g in rows %}
+  <tr><td><strong><a href="/groups/{{ g.id }}">{{ g.name }}</a></strong></td><td><code>{{ g.key }}</code></td>
+    <td>{{ g.people }}</td><td>{{ g.subgroups }}</td><td>{{ g.documents }}</td>
+    <td><a href="/groups/{{ g.id }}">Manage</a></td></tr>
+  {% else %}
+  <tr><td colspan="6" class="muted">No groups yet. Create the first one below.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<details {% if not rows %}open{% endif %}>
+  <summary role="button" class="outline">New group</summary>
+  <form method="post" action="/groups">
+    <label>Name <input name="name" required maxlength="120" placeholder="Finance team"></label>
+    <small class="muted">The key is made from the name, for example "Finance team" becomes <code>group:finance-team</code>.
+      The key never changes, even if you rename the group later.</small>
+    <button type="submit">Create group</button>
+  </form>
+</details>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ w.title }} · wiki{% endblock %}
+{% block content %}
+<p><a href="/kbs/{{ w.kb_id }}/graph">← Knowledge graph</a>{% if w.entity_id %} · <a href="/entities/{{ w.entity_id }}">entity</a>{% endif %}
+  {% if w.document_id %} · <a href="/documents/{{ w.document_id }}">as a searchable document</a>{% endif %}</p>
+<p>
+  <span class="chip {{ 'ok' if w.status == 'published' else 'warn' }}">{{ w.status }}</span>
+  <span class="chip">revision {{ w.revision }}</span>
+  {% if w.classification != "internal" %}<span class="chip warn">{{ w.classification }} (written by the local model)</span>{% endif %}
+  Visible to: {% for a in w.acl %}<span class="chip">{{ a }}</span>{% else %}<span class="chip bad">nobody (its sources share no permission)</span>{% endfor %}
+  <span class="muted">· {{ w.generated_by or "" }} · {{ w.updated_at.strftime("%Y-%m-%d %H:%M") }}</span>
+</p>
+{% if w.status == "stale" %}<div class="warn">A source of this page changed or was removed. It will be rebuilt on the next wiki build.</div>{% endif %}
+
+<article id="wiki-body" class="chunk-card" style="padding:1rem 1.3rem"></article>
+<script id="wiki-md" type="application/json">{{ w.content_md|tojson }}</script>
+<script src="/static/dist/marked.umd.js"></script>
+<script src="/static/dist/purify.min.js"></script>
+<script src="/static/dist/safe-markdown.js"></script>
+<script>
+  // LLM-written text: render Markdown, then sanitise before it touches the page
+  const md = JSON.parse(document.getElementById("wiki-md").textContent);
+  document.getElementById("wiki-body").innerHTML = safeMarkdown(md);
+</script>
+
+<div class="two-col">
+  <section>
+    <h2>Built from</h2>
+    <ul>{% for s in sources %}<li><a href="/documents/{{ s.doc_id }}">{{ s.doc }}</a> <span class="muted">({{ s.passages }} passage{{ "s" if s.passages != 1 }})</span>{% if s.classification in ("confidential", "restricted") %} <span class="chip warn">{{ s.classification }}</span>{% endif %}</li>{% endfor %}</ul>
+  </section>
+  <section>
+    <h2>Linked pages</h2>
+    <ul>{% for l in links %}<li>{{ "→" if l.dir == "to" else "←" }} <a href="/wiki/{{ l.id }}">{{ l.title }}</a></li>{% else %}<li class="muted">None</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

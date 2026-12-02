@@ -1,0 +1,53 @@
+# Routes for the APISIX gateway (change 0019). APISIX reloads this file when it changes; it must end with #END.
+# Everything goes to the query API; the app still checks sign-in, keys, permissions and its own per-user limit.
+
+upstreams:
+  - id: api
+    type: roundrobin
+    nodes:
+      "api:8000": 1
+    timeout:
+      connect: 5
+      send: 300
+      read: 300                      # answers stream for a while; the local model can be slow to start
+
+# Every request: the API gets the client address worked out above, not an X-Forwarded-For the client wrote
+# itself (change 0056). The API trusts this header, so a faked one would dodge its per-address sign-in limit.
+global_rules:
+  - id: client-address
+    plugins:
+      proxy-rewrite:
+        headers:
+          set:
+            X-Forwarded-For: $remote_addr
+
+routes:
+  # signing in: at most 10 attempts a minute from one address (the app also locks an account after 5 failures)
+  - id: sign-in
+    uri: /auth/login
+    methods: [POST]
+    priority: 10
+    upstream_id: api
+    plugins:
+      limit-count:
+        count: 10
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many sign-in attempts. Wait a minute and try again."
+        policy: local
+
+  # everything else: a steady 20 requests a second from one address, short bursts up to 40 more
+  - id: all
+    uri: /*
+    upstream_id: api
+    plugins:
+      limit-req:
+        rate: 20
+        burst: 40
+        key_type: var
+        key: remote_addr
+        rejected_code: 429
+        rejected_msg: "Too many requests. Slow down and try again."
+#END

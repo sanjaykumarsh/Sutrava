@@ -1,0 +1,1012 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask the documents · Sutrava</title>
+<link rel="icon" href="/static/dist/sutrava.svg" type="image/svg+xml">
+<link rel="preload" href="/static/dist/inter.woff2" as="font" type="font/woff2" crossorigin>
+<script src="/static/dist/marked.umd.js"></script>
+<script src="/static/dist/purify.min.js"></script>
+<script src="/static/dist/safe-markdown.js"></script>
+<style>
+  /* Same palette, font and shapes as the admin console (admin/css/input.css). */
+  @font-face { font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900;
+               src: url("/static/dist/inter.woff2") format("woff2-variations"); }
+  :root {
+    color-scheme: light;
+    --bg: oklch(97.5% 0.004 255); --panel: #fff; --text: oklch(27% 0.025 260); --muted: oklch(52% 0.02 260);
+    --line: oklch(92.5% 0.008 255); --accent: oklch(52% 0.19 258); --accent-text: #fff;
+    --accent-soft: oklch(52% 0.19 258 / .09); --user: oklch(52% 0.19 258 / .08); --chip: oklch(96% 0.006 255);
+    --warn-bg: oklch(76% 0.15 75 / .16); --warn: oklch(42% 0.09 60); --ok-bg: oklch(58% 0.14 155 / .12); --ok: oklch(45% 0.12 155);
+    --bad-bg: oklch(56% 0.2 25 / .1); --bad: oklch(48% 0.19 25);
+    --side: oklch(22% 0.035 262); --side-text: oklch(80% 0.02 260); --side-muted: oklch(62% 0.02 260); --side-hover: oklch(100% 0 0 / .06);
+    --radius: .625rem; --field: .375rem;
+    --shadow: 0 1px 2px oklch(0% 0 0 / .05);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: oklch(19.5% 0.014 260); --panel: oklch(23% 0.015 260); --text: oklch(91% 0.01 255); --muted: oklch(68% 0.015 255);
+      --line: oklch(30% 0.018 260); --accent: oklch(66% 0.16 255); --accent-text: oklch(18% 0.03 260);
+      --accent-soft: oklch(66% 0.16 255 / .14); --user: oklch(66% 0.16 255 / .14); --chip: oklch(28% 0.016 260);
+      --warn-bg: oklch(80% 0.14 80 / .14); --warn: oklch(85% 0.12 85); --ok-bg: oklch(70% 0.14 155 / .14); --ok: oklch(80% 0.13 155);
+      --bad-bg: oklch(68% 0.18 25 / .14); --bad: oklch(80% 0.12 25);
+      --side: oklch(16.5% 0.02 262); --shadow: none;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased;
+         font: 15px/1.6 "Inter Variable", "Segoe UI", system-ui, -apple-system, sans-serif; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  .hidden { display: none !important; }
+  .icon { width: 1.05rem; height: 1.05rem; flex: none; stroke: currentColor; fill: none; stroke-width: 1.9;
+          stroke-linecap: round; stroke-linejoin: round; }
+  .who { color: var(--muted); font-size: .84rem; }
+  .brand-mark { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: .5rem; flex: none;
+                font-weight: 700; font-size: .9rem; color: #fff;
+                background: linear-gradient(135deg, oklch(62% 0.19 258), oklch(52% 0.2 280)); }
+
+  /* Layout: dark conversation sidebar, then the chat column */
+  .layout { display: grid; grid-template-columns: 272px minmax(0, 1fr); height: 100vh; }
+  aside#sidebar { background: var(--side); color: var(--side-text); display: flex; flex-direction: column; min-height: 0; }
+  .side-brand { display: flex; align-items: center; gap: .75rem; height: 4rem; padding: 0 1.1rem;
+                border-bottom: 1px solid oklch(100% 0 0 / .07); }
+  .side-brand strong { display: block; color: #fff; font-size: .95rem; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
+  .side-brand span span { display: block; color: var(--side-muted); font-size: .72rem; font-weight: 500; }
+  .side-body { flex: 1; overflow-y: auto; padding: 1rem .75rem; }
+  button.new { display: flex; align-items: center; justify-content: center; gap: .5rem; width: 100%; height: 2.4rem;
+               border: none; border-radius: var(--field); background: oklch(55% 0.19 258); color: #fff; font-weight: 600; font-size: .88rem; }
+  button.new:hover { background: oklch(50% 0.19 258); }
+  .side-label { margin: 1.2rem .5rem .4rem; font-size: .68rem; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--side-muted); }
+  #conversations .who { color: var(--side-muted); padding: 0 .5rem; }
+  .conv { display: block; width: 100%; text-align: left; border: none; background: none; padding: .45rem .7rem; margin-top: .1rem;
+          border-radius: var(--field); color: var(--side-text); font-size: .87rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .conv:hover { background: var(--side-hover); color: #fff; }
+  .conv.active { background: oklch(100% 0 0 / .1); color: #fff; font-weight: 500; }
+  .side-foot { padding: .9rem 1.1rem; border-top: 1px solid oklch(100% 0 0 / .07); font-size: .72rem; color: var(--side-muted); }
+
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  header { display: flex; align-items: center; gap: .75rem; height: 4rem; padding: 0 1.5rem; flex: none;
+           background: color-mix(in oklch, var(--panel) 92%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+  header h1 { font-size: .95rem; font-weight: 600; margin: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  header select { height: 2rem; padding: 0 2rem 0 .7rem; border-radius: var(--field); border: 1px solid var(--line); background: var(--panel);
+                  font-size: .85rem; max-width: 18rem; }
+  .user { display: flex; align-items: center; gap: .5rem; }
+  .avatar { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 999px; background: var(--accent-soft);
+            color: var(--accent); font-size: .85rem; font-weight: 600; text-transform: uppercase; }
+  .ghost { display: inline-flex; align-items: center; gap: .4rem; height: 2rem; padding: 0 .7rem; border-radius: var(--field);
+           border: 1px solid var(--line); background: var(--panel); font-size: .84rem; font-weight: 500; }
+  .ghost:hover { background: var(--bg); }
+  a.ghost { color: inherit; text-decoration: none; }
+  #menu { display: none; border: none; background: none; padding: .3rem; border-radius: var(--field); }
+
+  #messages { flex: 1; overflow-y: auto; padding: 1.75rem 1.5rem 1rem; }
+  .inner { max-width: 840px; margin: 0 auto; }
+  .msg { margin: 0 0 1.4rem; }
+  .msg.user .bubble { background: var(--user); border-color: transparent; margin-left: auto; max-width: 80%; width: fit-content; }
+  .bubble { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: .8rem 1.05rem;
+            overflow-wrap: anywhere; box-shadow: var(--shadow); }
+  .bubble p { margin: .55rem 0; } .bubble p:first-child { margin-top: 0; } .bubble p:last-child { margin-bottom: 0; }
+  .bubble ul, .bubble ol { padding-left: 1.3rem; margin: .5rem 0; }
+  .bubble code { background: var(--chip); border: 1px solid var(--line); border-radius: .25rem; padding: .05em .35em; font-size: .85em; }
+  .bubble table { border-collapse: collapse; font-size: .88rem; margin: .5rem 0; }
+  .bubble td, .bubble th { border: 1px solid var(--line); padding: .3rem .55rem; text-align: left; }
+  .bubble th { background: var(--bg); font-weight: 600; }
+  .cite { display: inline-grid; place-items: center; min-width: 1.25rem; height: 1.15rem; padding: 0 .3rem; margin: 0 .1rem;
+          border-radius: .3rem; border: none; background: var(--accent-soft); color: var(--accent); font-size: .72rem; font-weight: 600;
+          vertical-align: 1px; line-height: 1; }
+  button.cite:hover { background: var(--accent); color: var(--accent-text); }
+  .meta { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .55rem; font-size: .76rem; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; height: 1.35rem; padding: 0 .55rem; border-radius: 999px; font-weight: 500;
+          background: var(--chip); border: 1px solid var(--line); }
+  .chip.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+  .chip.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
+  .sources { margin-top: .55rem; display: flex; flex-wrap: wrap; gap: .4rem; }
+  .source { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--line); background: var(--panel); border-radius: var(--field);
+            padding: .3rem .6rem; font-size: .8rem; text-align: left; max-width: 100%; box-shadow: var(--shadow); }
+  .source:hover { border-color: var(--accent); }
+  .source b { color: var(--accent); font-weight: 600; }
+  .fb { display: inline-flex; gap: .25rem; margin-left: .2rem; }
+  .fb button { border: 1px solid var(--line); background: var(--panel); border-radius: var(--field); height: 1.5rem; padding: 0 .4rem; font-size: .8rem; }
+  .fb button:hover { background: var(--bg); }
+  .fb button.on { background: var(--accent-soft); border-color: var(--accent); }
+
+  .composer { flex: none; padding: .75rem 1.5rem 1.25rem; }
+  .composer form { display: flex; align-items: flex-end; gap: .5rem; max-width: 840px; margin: 0 auto; padding: .45rem .45rem .45rem .9rem;
+                   background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; box-shadow: 0 4px 16px oklch(0% 0 0 / .06); }
+  .composer form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .composer textarea { flex: 1; resize: none; min-height: 2.4rem; max-height: 180px; padding: .45rem 0; border: none; background: none; outline: none; }
+  .primary { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; height: 2.4rem; padding: 0 1rem;
+             background: var(--accent); color: var(--accent-text); border: none; border-radius: var(--field); font-weight: 600; font-size: .9rem; }
+  .primary:hover { filter: brightness(1.06); }
+  .primary:disabled { opacity: .45; cursor: default; }
+  .composer-note { max-width: 840px; margin: .45rem auto 0; text-align: center; font-size: .72rem; color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; margin: 14vh auto 0; max-width: 30rem; }
+  .empty strong { display: block; color: var(--text); font-size: 1.15rem; font-weight: 600; margin-bottom: .3rem; }
+  .error { background: var(--bad-bg); color: var(--bad); border-radius: var(--field); padding: .6rem .85rem; margin: 0 0 1rem; font-size: .88rem; }
+  .typing:empty::after, .typing::after { content: "▍"; color: var(--accent); animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* Spreadsheet query shown under an answer */
+  details.sql { margin-top: .55rem; font-size: .8rem; }
+  details.sql summary { cursor: pointer; color: var(--accent); font-weight: 500; }
+  details.sql p { margin: .35rem 0; }
+  details.unsupported ul { margin: .4rem 0 0; padding-left: 1.1rem; color: var(--muted); }
+  details.unsupported summary { color: var(--warn); }
+  details.sql pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--field);
+                    padding: .6rem .7rem; margin: 0; font: .78rem/1.5 ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+  /* Chat / Wiki switch */
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: .25rem; margin-top: .75rem; padding: .25rem;
+           background: oklch(100% 0 0 / .05); border-radius: var(--field); }
+  .view { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; height: 2rem; border: none;
+          border-radius: .3rem; background: none; color: var(--side-text); font-size: .84rem; font-weight: 500; }
+  .view:hover { color: #fff; }
+  .view.on { background: oklch(100% 0 0 / .12); color: #fff; }
+
+  /* Wiki */
+  #wiki { flex: 1; overflow-y: auto; padding: 1.75rem 1.5rem 2rem; }
+  .wiki-head h2 { margin: 0; font-size: 1.35rem; font-weight: 600; letter-spacing: -.01em; }
+  .wiki-head p { margin: .3rem 0 1.1rem; color: var(--muted); font-size: .88rem; }
+  .wiki-filter { width: 100%; height: 2.4rem; padding: 0 .8rem; border-radius: var(--field); border: 1px solid var(--line);
+                 background: var(--panel); margin-bottom: 1rem; }
+  .wiki-filter:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .wiki-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .6rem; }
+  .wiki-card { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; text-align: left; padding: .75rem .9rem;
+               background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+  .wiki-card:hover { border-color: var(--accent); }
+  .wiki-card strong { font-size: .9rem; font-weight: 600; line-height: 1.35; }
+  .wiki-card .chips { display: flex; flex-wrap: wrap; gap: .3rem; font-size: .72rem; color: var(--muted); }
+  .back { display: inline-flex; align-items: center; gap: .3rem; border: none; background: none; color: var(--accent);
+          font-weight: 500; font-size: .86rem; padding: 0; margin-bottom: 1rem; }
+  .wiki-page { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.4rem 1.6rem;
+               box-shadow: var(--shadow); overflow-wrap: anywhere; }
+  .wiki-page .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0 0 1rem; font-size: .76rem; color: var(--muted); }
+  .wiki-body h1 { font-size: 1.4rem; margin: 0 0 .6rem; letter-spacing: -.01em; }
+  .wiki-body h2 { font-size: 1.05rem; margin: 1.4rem 0 .5rem; } .wiki-body h3 { font-size: .95rem; margin: 1.1rem 0 .4rem; }
+  .wiki-body p, .wiki-body li { line-height: 1.65; } .wiki-body ul, .wiki-body ol { padding-left: 1.3rem; }
+  .wiki-body a { color: var(--accent); font-weight: 500; text-decoration: none; } .wiki-body a:hover { text-decoration: underline; }
+  .wiki-body table { border-collapse: collapse; font-size: .88rem; } .wiki-body td, .wiki-body th { border: 1px solid var(--line); padding: .3rem .55rem; }
+  .wiki-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
+  .wiki-meta section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; }
+  .wiki-meta h3 { margin: 0 0 .6rem; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .wiki-meta ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; font-size: .86rem; }
+  .wiki-meta li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .linkish { border: none; background: none; padding: 0; color: var(--accent); font-weight: 500; text-align: left; }
+  .linkish:hover { text-decoration: underline; }
+
+  /* Sign-in */
+  .auth { min-height: 100vh; display: grid; place-items: center; padding: 2.5rem 1rem;
+          background: radial-gradient(1200px 600px at 10% -10%, oklch(55% 0.19 258 / .14), transparent),
+                      radial-gradient(900px 500px at 110% 110%, oklch(55% 0.2 280 / .10), transparent), var(--bg); }
+  .signin { width: 100%; max-width: 24rem; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+            padding: 2rem; box-shadow: 0 1px 3px oklch(0% 0 0 / .06); }
+  .signin .auth-logo { margin-bottom: 1.5rem; }
+  .brand-logo { display: block; flex: none; }
+  .signin h2 { margin: 0; font-size: 1.25rem; font-weight: 600; letter-spacing: -.01em; }
+  .signin > p { margin: .3rem 0 1.5rem; color: var(--muted); font-size: .88rem; }
+  .signin label { display: block; font-size: .85rem; font-weight: 500; }
+  .signin input { width: 100%; height: 2.5rem; padding: 0 .75rem; border-radius: var(--field); border: 1px solid var(--line);
+                  background: var(--panel); margin: .3rem 0 1rem; }
+  .signin input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .signin .primary { width: 100%; margin-top: .5rem; }
+  .signin .error { margin-top: 1rem; }
+
+  /* Source drawer */
+  #drawer { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 100%); background: var(--panel); border-left: 1px solid var(--line);
+            box-shadow: -12px 0 32px oklch(0% 0 0 / .12); padding: 1.25rem 1.4rem; overflow-y: auto; z-index: 20; }
+  #drawer h3 { margin: .2rem 2rem .3rem 0; font-size: 1rem; font-weight: 600; }
+  #drawer pre { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--field); padding: .8rem;
+                font: .84rem/1.55 ui-monospace, "Cascadia Code", Consolas, monospace; }
+  #drawer .close { position: absolute; right: .9rem; top: .9rem; display: grid; place-items: center; width: 2rem; height: 2rem;
+                   border: none; border-radius: var(--field); background: none; color: var(--muted); }
+  #drawer .close:hover { background: var(--bg); color: var(--text); }
+  .drawer-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+
+  /* Saved filters (change 0027): the panel to make, change and delete your own filters */
+  #filter-panel { position: fixed; right: 0; top: 0; bottom: 0; width: min(460px, 100%); background: var(--panel);
+                  border-left: 1px solid var(--line); box-shadow: -12px 0 32px oklch(0% 0 0 / .12); padding: 1.25rem 1.4rem;
+                  overflow-y: auto; z-index: 22; display: flex; flex-direction: column; gap: .7rem; }
+  #filter-panel h3 { margin: .2rem 2rem 0 0; font-size: 1rem; font-weight: 600; }
+  #filter-panel h4 { margin: .4rem 0 0; font-size: .82rem; font-weight: 600; color: var(--muted); }
+  #filter-panel .close { position: absolute; right: .9rem; top: .9rem; display: grid; place-items: center; width: 2rem; height: 2rem;
+                         border: none; border-radius: var(--field); background: none; color: var(--muted); }
+  #filter-panel .close:hover { background: var(--bg); color: var(--text); }
+  #filter-panel input[type=text] { height: 2.4rem; padding: 0 .7rem; border-radius: var(--field); border: 1px solid var(--line);
+                                   background: var(--panel); color: var(--text); width: 100%; }
+  .pick { border: 1px solid var(--line); border-radius: var(--field); padding: .4rem .5rem; max-height: 16rem; overflow-y: auto; }
+  .pick label { display: flex; align-items: center; gap: .45rem; padding: .18rem 0; font-size: .86rem; overflow-wrap: anywhere; }
+  .pick .none { color: var(--muted); font-size: .84rem; margin: .2rem 0; }
+  .filter-row { display: flex; align-items: center; gap: .5rem; padding: .45rem 0; border-bottom: 1px solid var(--line); }
+  .filter-row .fname { flex: 1; overflow-wrap: anywhere; }
+  .filter-row .who { display: block; }
+  .scope { margin: .35rem 0 0; }
+  .ghost.small { height: 2.4rem; }
+
+  /* Citation viewer (change 0008): the source with the cited passage highlighted */
+  #viewer { position: fixed; inset: 0 0 0 auto; width: min(980px, 100%); background: var(--bg); border-left: 1px solid var(--line);
+            box-shadow: -16px 0 40px oklch(0% 0 0 / .18); z-index: 25; display: flex; flex-direction: column; }
+  #viewer header { position: static; height: 3.5rem; padding: 0 1rem; gap: .5rem; }
+  #viewer header h2 { flex: 1; margin: 0; font-size: .92rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #viewer .pager { display: flex; align-items: center; gap: .35rem; font-size: .82rem; color: var(--muted); }
+  #viewer-body { flex: 1; overflow: auto; padding: 1rem; }
+  .pdf-page { position: relative; margin: 0 auto; box-shadow: 0 2px 10px oklch(0% 0 0 / .15); background: #fff; }
+  .pdf-page canvas { display: block; }
+  .pdf-hit { position: absolute; background: oklch(85% 0.17 95 / .45); border-radius: 2px; mix-blend-mode: multiply; pointer-events: none; }
+  .doc-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 820px; margin: 0 auto; background: var(--panel);
+              border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem 1.4rem; font-size: .9rem; line-height: 1.65; }
+  .doc-text mark { background: oklch(88% 0.15 95 / .7); color: inherit; border-radius: 2px; padding: .05rem 0; }
+  .viewer-note { max-width: 820px; margin: 0 auto .8rem; font-size: .8rem; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    aside#sidebar { display: none; }
+    aside#sidebar.open { display: flex; position: fixed; inset: 0 auto 0 0; width: min(300px, 86vw); z-index: 30;
+                         box-shadow: 12px 0 32px oklch(0% 0 0 / .3); }
+    #menu { display: inline-grid; place-items: center; }
+    header { padding: 0 .75rem; gap: .5rem; }
+    header select { max-width: 11rem; }
+    header .name { display: none; }
+    #messages, #wiki { padding: 1.25rem .9rem .75rem; }
+    .wiki-meta { grid-template-columns: 1fr; }
+    .wiki-page { padding: 1.1rem 1rem; }
+    .composer { padding: .5rem .75rem .9rem; }
+    .msg.user .bubble { max-width: 92%; }
+  }
+</style>
+</head>
+<body>
+<div id="signin" class="auth hidden">
+  <section class="signin">
+    <div class="auth-logo"><svg class="brand-logo" viewBox="0 0 96 96" width="40" height="40" aria-hidden="true" focusable="false"><rect x="6" y="6" width="84" height="84" rx="24" fill="#6C4DFF"/><rect x="19" y="19" width="58" height="58" rx="17" fill="#00C9A7"/><rect x="31" y="31" width="34" height="34" rx="11" fill="#FFC21A"/><circle cx="48" cy="48" r="7" fill="#FFFFFF"/></svg></div>
+    <h2>Ask the documents</h2>
+    <p>Sign in with the username and password your administrator gave you.</p>
+    <form id="signin-form">
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" required autocapitalize="none" spellcheck="false">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button class="primary" type="submit">Sign in</button>
+      <p id="signin-error" class="error hidden" role="alert"></p>
+      <p class="who" style="margin-top:1rem">Use “Sign out” when you're done on a shared computer.</p>
+    </form>
+  </section>
+</div>
+
+<div id="newpass" class="auth hidden">
+  <section class="signin">
+    <div class="auth-logo"><svg class="brand-logo" viewBox="0 0 96 96" width="40" height="40" aria-hidden="true" focusable="false"><rect x="6" y="6" width="84" height="84" rx="24" fill="#6C4DFF"/><rect x="19" y="19" width="58" height="58" rx="17" fill="#00C9A7"/><rect x="31" y="31" width="34" height="34" rx="11" fill="#FFC21A"/><circle cx="48" cy="48" r="7" fill="#FFFFFF"/></svg></div>
+    <h2>Choose your password</h2>
+    <p>You signed in with a one-time password. Choose your own to continue.</p>
+    <form id="newpass-form">
+      <label for="np-current">One-time (current) password</label>
+      <input id="np-current" type="password" autocomplete="current-password" required>
+      <label for="np-new">New password <span class="who">(at least 10 characters)</span></label>
+      <input id="np-new" type="password" autocomplete="new-password" minlength="10" required>
+      <label for="np-confirm">New password again</label>
+      <input id="np-confirm" type="password" autocomplete="new-password" minlength="10" required>
+      <button class="primary" type="submit">Save password</button>
+      <p id="newpass-error" class="error hidden" role="alert"></p>
+    </form>
+  </section>
+</div>
+
+<div id="app" class="hidden">
+  <div class="layout">
+    <aside id="sidebar" aria-label="Conversations">
+      <div class="side-brand">
+        <svg class="brand-logo" viewBox="0 0 96 96" width="32" height="32" aria-hidden="true" focusable="false"><rect x="6" y="6" width="84" height="84" rx="24" fill="#6C4DFF"/><rect x="19" y="19" width="58" height="58" rx="17" fill="#00C9A7"/><rect x="31" y="31" width="34" height="34" rx="11" fill="#FFC21A"/><circle cx="48" cy="48" r="7" fill="#FFFFFF"/></svg>
+        <span><strong>Ask the documents</strong><span>Sutrava</span></span>
+      </div>
+      <div class="side-body">
+        <button class="new" id="new-chat"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#plus"/></svg>New conversation</button>
+        <div class="views" role="tablist" aria-label="View">
+          <button class="view on" id="view-chat" role="tab" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#message-square-text"/></svg>Chat</button>
+          <button class="view" id="view-wiki" role="tab" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#book-open"/></svg>Wiki</button>
+        </div>
+        <div class="side-label">Recent conversations</div>
+        <div id="conversations"></div>
+      </div>
+      <div class="side-foot">Answers cite their sources. Confidential documents are answered on this computer only.</div>
+    </aside>
+    <main>
+      <header>
+        <button id="menu" aria-label="Conversations"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#menu"/></svg></button>
+        <h1 id="view-title">Chat</h1>
+        <label class="who" for="kb" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Knowledge base</label>
+        <select id="kb" aria-label="Knowledge base"></select>
+        <select id="filter" aria-label="Filter" title="Search only some documents"></select>
+        <a class="ghost" id="help" href="/help" target="_blank" rel="noopener" title="How to use the chat"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#circle-question-mark"/></svg><span class="name">Help</span></a>
+        <span class="user"><span class="avatar" id="avatar" aria-hidden="true"></span><span class="who name" id="who"></span></span>
+        <button class="ghost" id="signout"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#log-out"/></svg><span class="name">Sign out</span></button>
+      </header>
+      <div id="messages"><div class="inner" id="thread"></div></div>
+      <div id="wiki" class="hidden"><div class="inner" id="wiki-inner"></div></div>
+      <div class="composer" id="composer">
+        <form id="ask-form">
+          <textarea id="question" rows="1" placeholder="Ask a question about the documents…" aria-label="Question" required></textarea>
+          <button class="primary" id="send" type="submit"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#send-horizontal"/></svg>Ask</button>
+        </form>
+        <p class="composer-note">Answers come only from documents you're allowed to see. Check important facts in the source.</p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<section id="viewer" class="hidden" aria-label="Source document">
+  <header>
+    <h2 id="viewer-title">Source</h2>
+    <span class="pager hidden" id="viewer-pager">
+      <button class="ghost" id="viewer-prev" aria-label="Previous page">‹</button>
+      <span id="viewer-page"></span>
+      <button class="ghost" id="viewer-next" aria-label="Next page">›</button>
+    </span>
+    <button class="ghost" id="viewer-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#x"/></svg></button>
+  </header>
+  <div id="viewer-body"></div>
+</section>
+
+<aside id="filter-panel" class="hidden" aria-label="Saved filters">
+  <button class="close" id="filter-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#x"/></svg></button>
+  <div id="filter-body"></div>
+</aside>
+
+<aside id="drawer" class="hidden" aria-label="Source">
+  <button class="close" id="drawer-close" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="/static/dist/icons.svg#x"/></svg></button>
+  <div id="drawer-body"></div>
+</aside>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const state = { kb: null, conversation: null, busy: false };
+  try { state.kb = localStorage.getItem("rag_kb"); localStorage.removeItem("rag_api_key"); } catch (e) {}
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  // The session cookie (HttpOnly, SameSite=Strict) is sent automatically; the header proves the
+  // request comes from this page, not another site.
+  async function api(path, opts = {}) {
+    const resp = await fetch(path, { ...opts, credentials: "same-origin",
+                                     headers: { ...(opts.headers || {}), "X-Requested-With": "rag-chat" } });
+    if (resp.status === 401 && !path.startsWith("/auth/")) { showSignIn("Your session ended. Please sign in again."); throw new Error("unauthorized"); }
+    if (!resp.ok) {
+      let detail = resp.statusText;
+      try { detail = (await resp.json()).detail || detail; } catch (e) {}
+      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
+    }
+    return resp;
+  }
+
+  // Markdown -> sanitised HTML; [n] becomes a citation button.
+  function renderAnswer(text, citations) {
+    const known = new Set((citations || []).map((c) => c.n));
+    const html = safeMarkdown(text, { breaks: true });          // no images, no links to other sites
+    return html.replace(/\[(\d{1,2})\]/g, (m, n) =>
+      known.has(+n) || !citations ? `<button class="cite" data-n="${n}" title="Show source ${n}">${n}</button>` : m);
+  }
+
+  // ---------------------------------------------------------------- sign-in
+  function showOnly(id) {
+    for (const s of ["app", "signin", "newpass"]) $(s).classList.toggle("hidden", s !== id);
+  }
+  function showSignIn(message) {
+    showOnly("signin");
+    $("signin-error").classList.toggle("hidden", !message);
+    $("signin-error").textContent = message || "";
+    $("password").value = "";
+    $("username").focus();
+  }
+  $("signout").onclick = async () => {
+    try { await api("/auth/logout", { method: "POST" }); } catch (e) {}
+    showSignIn();
+  };
+  $("signin-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const resp = await api("/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: $("username").value.trim(), password: $("password").value }) });
+      const me = await resp.json();
+      $("password").value = "";
+      if (me.must_change_password) { showOnly("newpass"); $("np-current").focus(); return; }
+      await start();
+    } catch (err) { showSignIn(err.message); }
+  };
+  $("newpass-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const err = $("newpass-error");
+    if ($("np-new").value !== $("np-confirm").value) { err.textContent = "The new passwords don't match."; err.classList.remove("hidden"); return; }
+    try {
+      await api("/auth/password", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current: $("np-current").value, new: $("np-new").value }) });
+      for (const id of ["np-current", "np-new", "np-confirm"]) $(id).value = "";
+      await start();
+    } catch (e2) { err.textContent = e2.message; err.classList.remove("hidden"); }
+  };
+
+  async function start() {
+    const me = await (await api("/v1/me")).json();
+    const kbs = await (await api("/v1/knowledge-bases")).json();
+    if (!kbs.length) throw new Error("Your account can't see any knowledge base yet. Ask an administrator.");
+    $("who").textContent = me.display_name || me.user;
+    $("avatar").textContent = String(me.display_name || me.user || "?").trim().slice(0, 1);
+    const docs = (n) => (n ? `${n} document${n === 1 ? "" : "s"}` : "no documents");  // uploaded files; wiki pages not counted
+    $("kb").innerHTML = kbs.map((k) => `<option value="${esc(k.id)}">${esc(k.name)} (${docs(k.documents)})</option>`).join("");
+    // The last knowledge base used on this browser, otherwise the one with the most documents (not the alphabetically first)
+    if (state.kb && kbs.some((k) => k.id === state.kb)) $("kb").value = state.kb;
+    else $("kb").value = kbs.reduce((best, k) => (k.documents > best.documents ? k : best)).id;
+    state.kb = $("kb").value;
+    showOnly("app");
+    newConversation();
+    loadConversations();
+    loadFilters();
+  }
+
+  $("kb").onchange = () => {
+    state.kb = $("kb").value;
+    try { localStorage.setItem("rag_kb", state.kb); } catch (e) {}
+    newConversation();
+    loadFilters();
+    if (state.view === "wiki") loadWikiList();
+  };
+
+  // ---------------------------------------------------------------- saved filters (change 0027)
+  // Each person's own named folders and tags per knowledge base. The chosen one goes with every question.
+  state.filters = []; state.filter = "";
+  const filterKey = () => `rag_filter_${state.kb}`;
+  async function loadFilters(selectId) {
+    try { state.filters = await (await api(`/v1/filters?knowledge_base=${encodeURIComponent(state.kb)}`)).json(); }
+    catch (e) { state.filters = []; }
+    let wanted = selectId;
+    if (wanted === undefined) { try { wanted = localStorage.getItem(filterKey()) || ""; } catch (e) { wanted = ""; } }
+    if (!state.filters.some((f) => f.id === wanted)) wanted = "";     // deleted elsewhere: back to all documents
+    $("filter").innerHTML = `<option value="">All documents</option>`
+      + state.filters.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join("")
+      + `<option disabled>──────────</option><option value="__new">New filter…</option>`
+      + (state.filters.length ? `<option value="__manage">Manage…</option>` : "");
+    setFilter(wanted);
+  }
+  function setFilter(id) {
+    state.filter = id;
+    $("filter").value = id;
+    try { localStorage.setItem(filterKey(), id); } catch (e) {}
+  }
+  $("filter").onchange = () => {
+    const v = $("filter").value;
+    if (v === "__new") { $("filter").value = state.filter; openFilterEditor(null); }
+    else if (v === "__manage") { $("filter").value = state.filter; openFilterList(); }
+    else setFilter(v);
+  };
+  const closeFilterPanel = () => { $("filter-panel").classList.add("hidden"); $("filter-body").innerHTML = ""; };
+  $("filter-close").onclick = closeFilterPanel;
+  const describeScope = (s) => s.name || [...(s.folders || []), ...(s.tags || []).map((t) => `#${t}`)].join(", ");
+
+  function openFilterList() {
+    const body = $("filter-body");
+    body.innerHTML = `<h3>Your filters</h3><p class="who">Only you can see these. A filter searches only its folders
+      (subfolders included) and, if it has tags, only documents with one of them.</p><div id="filter-list"></div>
+      <div class="drawer-actions"><button class="primary" id="filter-add" type="button">New filter</button></div>`;
+    const list = $("filter-list");
+    for (const f of state.filters) {
+      const row = document.createElement("div");
+      row.className = "filter-row";
+      row.innerHTML = `<span class="fname"><strong></strong><span class="who"></span></span>
+        <button class="ghost small" type="button" data-act="edit">Edit</button>
+        <button class="ghost small" type="button" data-act="delete">Delete</button>`;
+      row.querySelector("strong").textContent = f.name;
+      row.querySelector(".who").textContent = describeScope({ folders: f.folders, tags: f.tags });
+      row.querySelector('[data-act="edit"]').onclick = () => openFilterEditor(f);
+      row.querySelector('[data-act="delete"]').onclick = () => deleteFilter(f);
+      list.appendChild(row);
+    }
+    if (!state.filters.length) list.innerHTML = `<p class="who">No filters yet.</p>`;
+    $("filter-add").onclick = () => openFilterEditor(null);
+    $("filter-panel").classList.remove("hidden");
+  }
+
+  async function deleteFilter(f) {
+    if (!confirm(`Delete the filter "${f.name}"? This can't be undone.`)) return;
+    try {
+      await api(`/v1/filters/${encodeURIComponent(f.id)}`, { method: "DELETE" });
+      await loadFilters(state.filter === f.id ? "" : state.filter);
+      openFilterList();
+    } catch (err) { showError(err.message); }
+  }
+
+  async function openFilterEditor(f) {
+    const body = $("filter-body");
+    body.innerHTML = `<h3></h3><p class="error hidden" id="filter-error"></p>
+      <label for="filter-name" class="who">Name</label><input type="text" id="filter-name" maxlength="80" required>
+      <h4>Folders</h4><div class="pick" id="filter-folders"><p class="none">Loading…</p></div>
+      <h4>Tags</h4><div class="pick" id="filter-tags"></div>
+      <p class="who">Pick folders, tags or both. Folders include their subfolders; with tags, only documents that have one of them.
+        Wiki pages aren't searched while a filter is on.</p>
+      <div class="drawer-actions"><button class="primary" id="filter-save" type="button">Save</button>
+        <button class="ghost small" id="filter-cancel" type="button">Cancel</button>
+        ${f ? `<button class="ghost small" id="filter-delete" type="button">Delete</button>` : ""}</div>`;
+    body.querySelector("h3").textContent = f ? `Edit "${f.name}"` : "New filter";
+    $("filter-name").value = f ? f.name : "";
+    $("filter-panel").classList.remove("hidden");
+    $("filter-name").focus();
+    $("filter-cancel").onclick = () => (state.filters.length && f ? openFilterList() : closeFilterPanel());
+    if (f) $("filter-delete").onclick = () => deleteFilter(f);
+    const fail = (msg) => { $("filter-error").textContent = msg; $("filter-error").classList.remove("hidden"); };
+    let tree = { folders: [], tags: [] };
+    try { tree = await (await api(`/v1/knowledge-bases/${encodeURIComponent(state.kb)}/folders`)).json(); }
+    catch (err) {      // without the list, saving could drop folders the filter has: don't allow it
+      fail(err.message);
+      $("filter-save").disabled = true;
+    }
+    const fill = (box, values, picked, indent) => {
+      // the filter's own folders and tags stay listed (and ticked) even when no readable document is in them now,
+      // so saving an edit never quietly drops them
+      const missing = picked.filter((v) => !values.includes(v));
+      const all = [...values, ...missing];
+      box.innerHTML = all.length ? "" : `<p class="none">None in this knowledge base.</p>`;
+      for (const v of all) {
+        const label = document.createElement("label");
+        const cb = document.createElement("input");
+        cb.type = "checkbox"; cb.value = v; cb.checked = picked.includes(v);
+        label.appendChild(cb);
+        const gone = missing.includes(v);
+        label.appendChild(document.createTextNode(indent && !gone ? v.split("/").pop() : v));
+        if (gone) {
+          const note = document.createElement("span");
+          note.className = "who"; note.textContent = " (no documents you can read now)";
+          label.appendChild(note);
+        }
+        if (indent && !gone) { label.style.paddingLeft = `${(v.split("/").length - 1) * 1.1}rem`; label.title = v; }
+        box.appendChild(label);
+      }
+    };
+    fill($("filter-folders"), tree.folders, f ? f.folders : [], true);
+    fill($("filter-tags"), tree.tags, f ? f.tags : [], false);
+    $("filter-save").onclick = async () => {
+      const picked = (id) => [...$(id).querySelectorAll("input:checked")].map((cb) => cb.value);
+      const payload = { name: $("filter-name").value.trim(), folders: picked("filter-folders"), tags: picked("filter-tags") };
+      if (!payload.name) return fail("Give the filter a name.");
+      if (!payload.folders.length && !payload.tags.length) return fail("Choose at least one folder or tag.");
+      try {
+        const saved = await (await api(f ? `/v1/filters/${encodeURIComponent(f.id)}` : "/v1/filters", {
+          method: f ? "PUT" : "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(f ? payload : { knowledge_base: state.kb, ...payload }) })).json();
+        await loadFilters(saved.id);
+        closeFilterPanel();
+      } catch (err) { fail(err.message); }
+    };
+  }
+  $("menu").onclick = (e) => { e.stopPropagation(); $("sidebar").classList.toggle("open"); };
+  document.addEventListener("click", (e) => {  // on phones, a tap outside the conversation list closes it
+    if ($("sidebar").classList.contains("open") && !$("sidebar").contains(e.target)) $("sidebar").classList.remove("open");
+  });
+
+  // ---------------------------------------------------------------- conversations
+  async function loadConversations() {
+    try {
+      const list = await (await api("/v1/conversations?limit=50")).json();
+      $("conversations").innerHTML = list.length ? list.map((c) =>
+        `<button class="conv ${c.id === state.conversation ? "active" : ""}" data-id="${esc(c.id)}" title="${esc(c.title)}">${esc(c.title || "Untitled")}</button>`
+      ).join("") : `<p class="who">No conversations yet.</p>`;
+    } catch (e) {}
+  }
+  $("conversations").onclick = async (e) => {
+    const b = e.target.closest(".conv");
+    if (!b) return;
+    $("sidebar").classList.remove("open");
+    setView("chat");
+    await openConversation(b.dataset.id);
+  };
+  $("new-chat").onclick = () => { setView("chat"); newConversation(); };
+
+  function newConversation() {
+    state.conversation = null;
+    $("thread").innerHTML = `<div class="empty"><p><strong>Ask anything about the documents.</strong></p>
+      <p>Answers cite their sources. Click a number like <span class="cite">1</span> to see where it came from.</p></div>`;
+    loadConversations();
+    $("question").focus();
+  }
+
+  async function openConversation(id) {
+    try {
+      const conv = await (await api(`/v1/conversations/${encodeURIComponent(id)}`)).json();
+      state.conversation = id;
+      $("thread").innerHTML = "";
+      for (const m of conv.messages) {
+        if (m.role === "user") addUser(m.content);
+        else if (m.role === "assistant") {
+          const el = addAssistant();
+          finishAssistant(el, m.content, { message_id: m.id, model: m.model, privacy_mode: m.privacy_mode,
+                                           fallback_reason: m.fallback_reason, citations: m.citations, sql: m.sql, check: m.check, dlp: m.dlp,
+                                           search_scope: m.search_scope }, m.rating);
+        }
+      }
+      loadConversations();
+      scrollDown();
+    } catch (err) { showError(err.message); }
+  }
+
+  // ---------------------------------------------------------------- messages
+  function scrollDown() { $("messages").scrollTop = $("messages").scrollHeight; }
+  function showError(text) {
+    const div = document.createElement("div");
+    div.className = "error"; div.textContent = text;
+    $("thread").appendChild(div); scrollDown();
+  }
+  function addUser(text) {
+    $("thread").querySelector(".empty")?.remove();
+    const div = document.createElement("div");
+    div.className = "msg user";
+    div.innerHTML = `<div class="bubble"></div>`;
+    div.firstChild.textContent = text;
+    $("thread").appendChild(div); scrollDown();
+  }
+  function addAssistant() {
+    const div = document.createElement("div");
+    div.className = "msg assistant";
+    div.innerHTML = `<div class="bubble typing"></div><div class="meta"></div><div class="sources"></div>`;
+    $("thread").appendChild(div); scrollDown();
+    return div;
+  }
+  function modelLabel(m) {
+    if (!m || m === "none") return "no model";
+    const [provider, ...rest] = m.split(":");
+    return `${rest.join(":")}${provider === "ollama" ? " (local)" : ""}`;
+  }
+  function finishAssistant(el, text, info, rating) {
+    const citations = info.citations || [];
+    el._citations = citations;
+    if (info.sql && info.sql.sql && !el.querySelector(".sql")) {      // answered from a spreadsheet query
+      const box = document.createElement("details");
+      box.className = "sql";
+      box.innerHTML = `<summary>How this was calculated</summary><p class="who"></p><pre></pre>`;
+      box.querySelector("p").textContent = `From ${info.sql.dataset} · ${info.sql.rows} row${info.sql.rows === 1 ? "" : "s"} matched`;
+      box.querySelector("pre").textContent = info.sql.sql;
+      el.appendChild(box);
+    }
+    const bubble = el.querySelector(".bubble");
+    bubble.classList.remove("typing");
+    bubble.innerHTML = renderAnswer(text, citations);
+    const chips = [`<span class="chip">${esc(modelLabel(info.model))}</span>`];
+    if (info.privacy_mode === "local_only") chips.push(`<span class="chip ok" title="A confidential source was used, so this was answered on this computer only">kept private</span>`);
+    if (info.check && info.check.checked) {                                   // change 0009
+      const n = (info.check.unsupported || []).length;
+      chips.push(n ? `<span class="chip warn" title="Some sentences weren't found in the cited sources">check this answer</span>`
+                   : `<span class="chip ok" title="Every sentence was found in its sources">checked against sources</span>`);
+      if (n && !el.querySelector(".unsupported")) {
+        const box = document.createElement("details");
+        box.className = "sql unsupported";
+        box.innerHTML = `<summary>${n} sentence${n === 1 ? "" : "s"} not found in the sources</summary><ul></ul>`;
+        for (const t of info.check.unsupported) { const li = document.createElement("li"); li.textContent = t; box.querySelector("ul").appendChild(li); }
+        el.appendChild(box);
+      }
+    }
+    if (info.dlp) chips.push(`<span class="chip warn" title="Card, bank or ID numbers in the sources were masked">some details were hidden</span>`);
+    if (info.fallback_reason) chips.push(`<span class="chip warn" title="${esc(info.fallback_reason)}">backup model used</span>`);
+    if (info.rewritten_question) chips.push(`<span class="chip" title="Searched for: ${esc(info.rewritten_question)}">follow-up understood</span>`);
+    if (info.message_id) chips.push(`<span class="fb" data-id="${esc(info.message_id)}">
+        <button data-r="1" class="${rating === 1 ? "on" : ""}" aria-label="Helpful">👍</button>
+        <button data-r="-1" class="${rating === -1 ? "on" : ""}" aria-label="Not helpful">👎</button></span>`);
+    el.querySelector(".meta").innerHTML = chips.join("");
+    if (info.search_scope && !el.querySelector(".scope")) {     // change 0027: searched only part of the documents
+      const p = document.createElement("p");
+      p.className = "who scope";
+      p.textContent = "Searched: " + describeScope(info.search_scope);
+      el.querySelector(".meta").after(p);
+    }
+    // one entry per document, listing the citation numbers that point to it
+    const byDoc = new Map();
+    for (const c of citations) {
+      const k = c.document_id || c.file;
+      if (!byDoc.has(k)) byDoc.set(k, { c, ns: [] });
+      byDoc.get(k).ns.push(c.n);
+    }
+    // show the file name (with its extension) so a .docx and its .pdf copy can be told apart
+    el.querySelector(".sources").innerHTML = [...byDoc.values()].map(({ c, ns }) => {
+      ns.sort((a, b) => a - b);
+      const name = (c.file || c.title || "").split("/").pop();
+      return `<button class="source" data-n="${ns[0]}" title="${esc(c.file || "")}"><b>${ns.join(",")}</b>${esc(name)}${c.page ? `, p. ${esc(c.page)}` : ""}</button>`;
+    }).join("");
+  }
+
+  // citation clicks (inline numbers and source buttons)
+  $("thread").onclick = async (e) => {
+    const fb = e.target.closest(".fb button");
+    if (fb) return sendFeedback(fb);
+    const b = e.target.closest("[data-n]");
+    if (!b) return;
+    const el = b.closest(".msg");
+    const c = (el?._citations || []).find((x) => x.n === +b.dataset.n);
+    if (c) showSource(c);
+  };
+
+  function showSource(c) {
+    $("drawer-body").innerHTML = `
+      <p class="who">Source ${c.n}</p>
+      <h3>${esc(c.title || c.file)}</h3>
+      <p class="who">${esc(c.file || "")}${c.section ? ` · ${esc(c.section)}` : ""}${c.page ? ` · page ${esc(c.page)}` : ""}</p>
+      ${c.quote ? `<pre></pre>` : ""}
+      <div class="drawer-actions">${c.document_id && c.chunk_id ? `<button class="primary" id="show-in-doc" style="padding:.5rem .9rem">Show in document</button>` : ""}
+      ${c.document_id ? `<button class="ghost small" id="open-file">Open original file</button>` : ""}</div>
+      <p class="who" id="file-error"></p>`;
+    if (c.quote) $("drawer-body").querySelector("pre").textContent = c.quote + (c.quote.length >= 300 ? " …" : "");
+    $("drawer").classList.remove("hidden");
+    const open = $("open-file");
+    if (open) open.onclick = () => downloadFile(c.document_id, c.file, $("file-error"));
+    const show = $("show-in-doc");
+    if (show) show.onclick = () => openViewer(c);
+  }
+  async function downloadFile(documentId, file, errorEl) {
+    try {
+      const resp = await api(`/v1/documents/${encodeURIComponent(documentId)}/file`);
+      const url = URL.createObjectURL(await resp.blob());
+      const a = document.createElement("a");
+      a.href = url; a.target = "_blank"; a.rel = "noopener";
+      if (!/pdf|image|text/.test(resp.headers.get("content-type") || "")) a.download = (file || "document").split("/").pop();
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (err) { if (errorEl) errorEl.textContent = err.message; }
+  }
+
+  // ---------------------------------------------------------------- wiki (pages the person may read)
+  function setView(view) {
+    state.view = view;
+    const wiki = view === "wiki";
+    $("messages").classList.toggle("hidden", wiki);
+    $("composer").classList.toggle("hidden", wiki);
+    $("wiki").classList.toggle("hidden", !wiki);
+    $("view-title").textContent = wiki ? "Wiki" : "Chat";
+    for (const [id, on] of [["view-chat", !wiki], ["view-wiki", wiki]]) {
+      $(id).classList.toggle("on", on); $(id).setAttribute("aria-selected", String(on));
+    }
+    $("sidebar").classList.remove("open");
+    if (wiki) loadWikiList();
+  }
+  $("view-chat").onclick = () => setView("chat");
+  $("view-wiki").onclick = () => setView("wiki");
+
+  const kbName = () => ($("kb").selectedOptions[0]?.textContent || "").replace(/\s*\([^)]*\)\s*$/, "");
+  const typeLabel = (t) => ({ entity: "topic", faq: "FAQ" }[t] || t);
+  const pageChips = (p) => [`<span class="chip">${esc(typeLabel(p.page_type))}</span>`,
+    p.status === "stale" ? `<span class="chip warn" title="A source changed; this page will be rebuilt">being updated</span>` : "",
+    ["confidential", "restricted"].includes(p.classification) ? `<span class="chip ok" title="Written on this computer only">${esc(p.classification)}</span>` : ""].join("");
+
+  async function loadWikiList() {
+    const box = $("wiki-inner");
+    box.innerHTML = `<p class="who">Loading…</p>`;
+    try {
+      const pages = await (await api(`/v1/wiki?knowledge_base=${encodeURIComponent(state.kb)}`)).json();
+      state.wikiPages = pages;
+      box.innerHTML = `<div class="wiki-head"><h2>Wiki</h2>
+          <p>Pages the platform wrote from the documents in ${esc(kbName())}. You see only pages built from documents you can read.</p></div>
+        ${pages.length ? `<input class="wiki-filter" id="wiki-filter" type="search" placeholder="Filter ${pages.length} pages by title…" aria-label="Filter pages">` : ""}
+        <div class="wiki-list" id="wiki-list"></div>`;
+      const paint = (q = "") => {
+        const shown = pages.filter((p) => p.title.toLowerCase().includes(q.trim().toLowerCase()));
+        $("wiki-list").innerHTML = shown.length ? shown.map((p) =>
+          `<button class="wiki-card" data-id="${esc(p.id)}"><strong>${esc(p.title)}</strong><span class="chips">${pageChips(p)}</span></button>`).join("")
+          : `<p class="who">${pages.length ? "No page title matches." : "No wiki pages yet in this knowledge base."}</p>`;
+      };
+      paint();
+      if ($("wiki-filter")) $("wiki-filter").oninput = (e) => paint(e.target.value);
+    } catch (e) { box.innerHTML = `<div class="error"></div>`; box.firstChild.textContent = e.message; }
+  }
+
+  async function openWikiPage(id) {
+    const box = $("wiki-inner");
+    try {
+      const p = await (await api(`/v1/wiki/${encodeURIComponent(id)}`)).json();
+      const byTitle = new Map((state.wikiPages || []).map((x) => [x.title.toLowerCase(), x.id]));
+      // [[Page]] links open the page when this person can see it; otherwise they stay plain text
+      const md = p.content_md.replace(/\[\[([^\]]{1,200})\]\]/g, (m, title) => {
+        const target = byTitle.get(title.trim().toLowerCase());
+        return target ? `[${title}](#wiki:${target})` : title;
+      });
+      const html = safeMarkdown(md).replace(/\[(\d{1,3})\]/g, '<span class="cite">$1</span>');
+      box.innerHTML = `<button class="back" id="wiki-back">← All pages</button>
+        <article class="wiki-page"><div class="chips">${pageChips(p)}<span>updated ${esc(new Date(p.updated_at).toLocaleDateString())}</span></div>
+          <div class="wiki-body">${html}</div></article>
+        <div class="wiki-meta">
+          <section><h3>Built from</h3><ul>${p.sources.length ? p.sources.map((s) =>
+            `<li><span>${esc(s.name)} <span class="who">(${s.passages})</span></span>
+                 <button class="linkish" data-doc="${esc(s.document_id)}" data-file="${esc(s.file)}">Open</button></li>`).join("")
+            : `<li class="who">No source documents you can open.</li>`}</ul><p class="who" id="wiki-file-error"></p></section>
+          <section><h3>Linked pages</h3><ul>${p.links.length ? p.links.map((l) =>
+            `<li><button class="linkish" data-page="${esc(l.id)}">${l.direction === "to" ? "→" : "←"} ${esc(l.title)}</button></li>`).join("")
+            : `<li class="who">None</li>`}</ul></section>
+        </div>`;
+      $("wiki").scrollTop = 0;
+      $("wiki-back").onclick = loadWikiList;
+    } catch (e) { box.innerHTML = `<button class="back" id="wiki-back">← All pages</button><div class="error"></div>`;
+                  box.querySelector(".error").textContent = e.message; $("wiki-back").onclick = loadWikiList; }
+  }
+  $("wiki-inner").onclick = (e) => {
+    const card = e.target.closest(".wiki-card, [data-page]");
+    if (card) return openWikiPage(card.dataset.id || card.dataset.page);
+    const doc = e.target.closest("[data-doc]");
+    if (doc) return downloadFile(doc.dataset.doc, doc.dataset.file, $("wiki-file-error"));
+    const link = e.target.closest('a[href^="#wiki:"]');
+    if (link) { e.preventDefault(); openWikiPage(link.getAttribute("href").slice(6)); }
+  };
+  $("drawer-close").onclick = () => $("drawer").classList.add("hidden");
+
+  // ---------------------------------------------------------------- citation viewer (change 0008)
+  const viewer = { pdf: null, page: 1, passage: "" };
+  const squash = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  function closeViewer() { $("viewer").classList.add("hidden"); $("viewer-body").innerHTML = ""; viewer.pdf = null; }
+  $("viewer-close").onclick = closeViewer;
+  $("viewer-prev").onclick = () => viewer.pdf && viewer.page > 1 && renderPdfPage(viewer.page - 1);
+  $("viewer-next").onclick = () => viewer.pdf && viewer.page < viewer.pdf.numPages && renderPdfPage(viewer.page + 1);
+
+  async function openViewer(c) {
+    $("drawer").classList.add("hidden");
+    $("viewer").classList.remove("hidden");
+    $("viewer-title").textContent = c.title || c.file || "Source";
+    $("viewer-pager").classList.add("hidden");
+    const body = $("viewer-body");
+    body.innerHTML = '<p class="viewer-note">Opening…</p>';
+    try {
+      const info = await (await api(`/v1/documents/${encodeURIComponent(c.document_id)}/text?chunk=${encodeURIComponent(c.chunk_id)}`)).json();
+      viewer.passage = info.passage || c.quote || "";
+      if (/\.pdf$/i.test(info.file || c.file || "")) {
+        const pdfjs = await import("/static/dist/pdf.min.mjs");
+        pdfjs.GlobalWorkerOptions.workerSrc = "/static/dist/pdf.worker.min.mjs";
+        const resp = await api(`/v1/documents/${encodeURIComponent(c.document_id)}/file`);
+        viewer.pdfjs = pdfjs;
+        viewer.pdf = await pdfjs.getDocument({ data: new Uint8Array(await resp.arrayBuffer()) }).promise;
+        $("viewer-pager").classList.remove("hidden");
+        await renderPdfPage(Math.min(c.page || info.page || 1, viewer.pdf.numPages));
+      } else {
+        showText(info);
+      }
+    } catch (err) {
+      body.innerHTML = '<div class="error"></div>';
+      body.firstChild.textContent = err.message;
+    }
+  }
+
+  function showText(info) {
+    const body = $("viewer-body"), t = info.text || "";
+    body.innerHTML = '<p class="viewer-note"></p><div class="doc-text"></div>';
+    const note = body.querySelector(".viewer-note"), box = body.querySelector(".doc-text");
+    if (info.span) {
+      const [a, b] = info.span;
+      const mark = document.createElement("mark");
+      mark.textContent = t.slice(a, b);
+      box.append(t.slice(0, a), mark, t.slice(b));
+      note.textContent = "The cited passage is highlighted.";
+      requestAnimationFrame(() => mark.scrollIntoView({ block: "center" }));
+    } else {
+      box.textContent = t;
+      note.textContent = "The passage couldn't be located exactly; here is the quote: " + (viewer.passage || "").slice(0, 200);
+    }
+  }
+
+  async function renderPdfPage(n) {
+    viewer.page = n;
+    $("viewer-page").textContent = `Page ${n} of ${viewer.pdf.numPages}`;
+    const page = await viewer.pdf.getPage(n);
+    const width = Math.min($("viewer-body").clientWidth - 32, 900);
+    const viewport = page.getViewport({ scale: width / page.getViewport({ scale: 1 }).width });
+    const wrap = document.createElement("div");
+    wrap.className = "pdf-page";
+    wrap.style.width = viewport.width + "px"; wrap.style.height = viewport.height + "px";
+    const canvas = document.createElement("canvas");
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = viewport.width * ratio; canvas.height = viewport.height * ratio;
+    canvas.style.width = viewport.width + "px"; canvas.style.height = viewport.height + "px";
+    wrap.appendChild(canvas);
+    const body = $("viewer-body");
+    body.innerHTML = '<p class="viewer-note"></p>';
+    body.appendChild(wrap);
+    await page.render({ canvasContext: canvas.getContext("2d"), viewport,
+                        transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null }).promise;
+    const found = highlightPdf(await page.getTextContent(), viewport, wrap);
+    body.querySelector(".viewer-note").textContent = found
+      ? "The cited passage is highlighted." : "The cited passage isn't on this page; use ‹ › to look nearby.";
+    const hit = wrap.querySelector(".pdf-hit");
+    if (hit) hit.scrollIntoView({ block: "center" });
+  }
+
+  function highlightPdf(content, viewport, wrap) {
+    // join the page's text items, find the passage (whitespace- and case-insensitive), mark the items it covers
+    let joined = "";
+    const spans = content.items.map((it) => {
+      const start = joined.length;
+      joined += squash(it.str) + " ";
+      return [start, joined.length, it];
+    });
+    const want = squash(viewer.passage);
+    let at = -1, len = 0;
+    for (const off of [0, 40, 120]) {
+      const probe = want.slice(off, off + 60).trim();
+      if (probe.length < 12) continue;
+      at = joined.indexOf(probe);
+      if (at >= 0) { len = Math.max(want.length - off, probe.length); break; }
+    }
+    if (at < 0) return false;
+    for (const [a, b, it] of spans) {
+      if (b <= at || a >= at + len || !it.str.trim()) continue;
+      const tx = viewer.pdfjs.Util.transform(viewport.transform, it.transform);
+      const h = Math.hypot(tx[2], tx[3]);
+      const box = document.createElement("div");
+      box.className = "pdf-hit";
+      box.style.left = tx[4] + "px"; box.style.top = (tx[5] - h) + "px";
+      box.style.width = (it.width * viewport.scale) + "px"; box.style.height = (h * 1.15) + "px";
+      wrap.appendChild(box);
+    }
+    return true;
+  }
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { $("drawer").classList.add("hidden"); closeViewer(); } });
+
+  async function sendFeedback(button) {
+    const wrap = button.closest(".fb");
+    try {
+      await api(`/v1/messages/${encodeURIComponent(wrap.dataset.id)}/feedback`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rating: +button.dataset.r }) });
+      wrap.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === button));
+    } catch (err) { showError("Feedback wasn't saved: " + err.message); }
+  }
+
+  // ---------------------------------------------------------------- asking (streamed)
+  const q = $("question");
+  q.addEventListener("input", () => { q.style.height = "auto"; q.style.height = Math.min(q.scrollHeight, 180) + "px"; });
+  q.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("ask-form").requestSubmit(); } });
+
+  $("ask-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const question = q.value.trim();
+    if (!question || state.busy) return;
+    state.busy = true; $("send").disabled = true;
+    q.value = ""; q.style.height = "auto";
+    addUser(question);
+    const el = addAssistant();
+    const bubble = el.querySelector(".bubble");
+    let text = "", pending = false;
+    const paint = () => { pending = false; bubble.innerHTML = renderAnswer(text, null); scrollDown(); };
+    try {
+      const resp = await api("/v1/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ knowledge_base: state.kb, question, conversation_id: state.conversation, stream: true,
+                               ...(state.filter ? { filter: state.filter } : {}) }) });
+      const reader = resp.body.getReader(), decoder = new TextDecoder();
+      let buffer = "", done = null;
+      while (true) {
+        const { value, done: finished } = await reader.read();
+        if (finished) break;
+        buffer += decoder.decode(value, { stream: true });
+        let cut;
+        while ((cut = buffer.indexOf("\n\n")) >= 0) {
+          const block = buffer.slice(0, cut); buffer = buffer.slice(cut + 2);
+          const type = (block.match(/^event: (.*)$/m) || [])[1];
+          const data = JSON.parse((block.match(/^data: (.*)$/m) || [, "{}"])[1]);
+          if (type === "meta") state.conversation = data.conversation_id;
+          else if (type === "delta") { text += data.text; if (!pending) { pending = true; requestAnimationFrame(paint); } }
+          else if (type === "replace") { text = data.text; if (!pending) { pending = true; requestAnimationFrame(paint); } }   // details masked
+          else if (type === "error") showError(data.message);
+          else if (type === "done") done = data;
+        }
+      }
+      if (done) finishAssistant(el, text, done);
+      else { bubble.classList.remove("typing"); if (!text) el.remove(); }
+      loadConversations();
+    } catch (err) {
+      bubble.classList.remove("typing");
+      if (!text) el.remove();
+      if (err.message !== "unauthorized") showError(err.message);
+    } finally {
+      state.busy = false; $("send").disabled = false; q.focus();
+    }
+  };
+
+  // ---------------------------------------------------------------- boot: already signed in?
+  start().catch((err) => {
+    if (err.message === "Choose a new password first") { showOnly("newpass"); return; }
+    if (err.message !== "unauthorized") showSignIn(err.message); else showSignIn();
+  });
+})();
+</script>
+</body>
+</html>

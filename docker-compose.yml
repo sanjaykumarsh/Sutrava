@@ -1,0 +1,383 @@
+# RAG platform - the whole solution runs in Docker.
+#
+#   Start everything:   docker compose up -d --build
+#   Stop (keep data):   docker compose down
+#   Reset everything:   docker compose down -v      (deletes ALL data; init scripts run again)
+#
+# Host ports (bound to 127.0.0.1, so only this machine can reach them):
+#   5500 PostgreSQL · 5501 Redis · 5502 MinIO S3 API · 5503 MinIO web console · 5510 Admin console
+#   5520 Ollama · 5530 chat page and API (gateway)
+# To offer the chat page and API to other computers, set API_BIND_ADDRESS (and PUBLIC_API_URL) in .env; the console
+# has its own CONSOLE_BIND_ADDRESS. The database, Redis, MinIO and Ollama always stay on 127.0.0.1 (change 0056).
+
+name: rag-platform
+
+x-db-env: &db-env
+  POSTGRES_DB: ${POSTGRES_DB:-rag}
+
+# Settings shared by the console and the worker
+x-app-env: &app-env
+  REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+  MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  MINIO_BUCKET: ${MINIO_BUCKET:-rag-documents}
+  DEFAULT_TENANT_ID: 00000000-0000-0000-0000-000000000001
+  # Langfuse (your existing stack on this machine). Containers reach it through the host.
+  LANGFUSE_HOST: ${LANGFUSE_HOST:-http://host.docker.internal:3000}
+  LANGFUSE_PUBLIC_URL: ${LANGFUSE_PUBLIC_URL:-http://localhost:3000}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  # Embeddings: Gemini primary (either variable name works), Ollama local fallback
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+  OLLAMA_URL: http://ollama:11434
+  # Answer generation: models tried in order (provider:model). Confidential sources use LOCAL_CHAIN only.
+  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+  GEN_CHAIN: ${GEN_CHAIN:-gemini:gemini-3.5-flash,openrouter:anthropic/claude-haiku-5.5,ollama:granite4.2:3b}
+  REWRITE_CHAIN: ${REWRITE_CHAIN:-gemini:gemini-3.5-flash-lite,openrouter:anthropic/claude-haiku-5.5,ollama:granite4.2:3b}
+  LOCAL_CHAIN: ${LOCAL_CHAIN:-ollama:granite4.2:3b,ollama:qwen3.5:4b}
+  # The query API's database roles: rag_app for questions (tenant + document permissions enforced),
+  # rag_ingest for the document endpoints (tenant-isolated, can add documents)
+  API_DATABASE_URL: postgresql://rag_app:${RAG_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+  INGEST_DATABASE_URL: postgresql://rag_ingest:${RAG_INGEST_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+  INBOX_ROOT: /data/inbox
+  API_PORT: ${API_PORT:-5530}
+  # The API as browsers and AI tools reach it, when that isn't http://localhost:<API_PORT> (change 0056)
+  PUBLIC_API_URL: ${PUBLIC_API_URL:-}
+  CONSOLE_BIND_ADDRESS: ${CONSOLE_BIND_ADDRESS:-127.0.0.1}
+  # true when people reach the chat page over https (a reverse proxy): its sign-in cookie is then https-only
+  COOKIE_SECURE: ${COOKIE_SECURE:-false}
+  # guardrails (admin/app/guard.py). If the guard is down, scanning fails open and redaction uses regexes.
+  GUARD_URL: http://guard:8000
+  GUARD_DOCUMENT_MODE: ${GUARD_DOCUMENT_MODE:-quarantine}   # quarantine | flag | off
+  GUARD_QUESTION_MODE: ${GUARD_QUESTION_MODE:-flag}         # flag | block | off
+  GUARD_DOCUMENT_THRESHOLD: ${GUARD_DOCUMENT_THRESHOLD:-0.99}   # quarantine
+  GUARD_REVIEW_THRESHOLD: ${GUARD_REVIEW_THRESHOLD:-0.90}       # flag for review (still searchable)
+  GUARD_QUESTION_THRESHOLD: ${GUARD_QUESTION_THRESHOLD:-0.90}
+  RERANK_ENABLED: ${RERANK_ENABLED:-true}           # cross-encoder reranking in search (guard service)
+  RERANK_CANDIDATES: ${RERANK_CANDIDATES:-15}       # top fused candidates reranked; cost grows with it
+  ANSWER_CACHE_TTL: ${ANSWER_CACHE_TTL:-21600}      # seconds a first-turn answer is cached; 0 = off
+  EVAL_NIGHTLY_AT: ${EVAL_NIGHTLY_AT:-03:00}        # local time nightly evaluation runs are queued after
+  EVAL_TIMEZONE: ${TZ:-America/New_York}
+
+services:
+  # ---------------------------------------------------------------- PostgreSQL + pgvector
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg17
+    container_name: rag-postgres
+    restart: unless-stopped
+    environment:
+      <<: *db-env
+      POSTGRES_USER: ${POSTGRES_USER:-rag_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      # Read by db/init/*.sql to create the application roles
+      RAG_APP_PASSWORD: ${RAG_APP_PASSWORD:?Set RAG_APP_PASSWORD in .env}
+      RAG_INGEST_PASSWORD: ${RAG_INGEST_PASSWORD:?Set RAG_INGEST_PASSWORD in .env}
+      RAG_CONSOLE_PASSWORD: ${RAG_CONSOLE_PASSWORD:?Set RAG_CONSOLE_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5500}:5432"
+    volumes:
+      - rag_pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    shm_size: 1gb            # parallel HNSW index builds use shared memory
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - maintenance_work_mem=1GB
+      - -c
+      - max_parallel_maintenance_workers=2
+      - -c
+      - work_mem=32MB
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ---------------------------------------------------------------- Redis
+  # Cache (answers, config), config version counters, job wake-up notifications.
+  # Losing Redis data is safe: PostgreSQL is the source of truth.
+  redis:
+    image: redis:8.12-alpine
+    container_name: rag-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 512mb
+      - --maxmemory-policy
+      - allkeys-lru
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-5501}:6379"
+    volumes:
+      - rag_redisdata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  # ---------------------------------------------------------------- MinIO (S3-compatible)
+  # Original files, parser output, cropped tables/images. Pinned by digest because
+  # MinIO no longer publishes community images on Docker Hub (Chainguard builds it).
+  minio:
+    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
+    container_name: rag-minio
+    restart: unless-stopped
+    entrypoint: ["sh", "-c", "minio server --address :9000 --console-address :9001 /data"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-5502}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-5503}:9001"
+    volumes:
+      - rag_miniodata:/data
+
+  # ---------------------------------------------------------------- Ollama (local models)
+  # Serves bge-m3, the local fallback embedding model (downloaded on first worker start, ~1.2 GB).
+  # Later it also serves the local fallback answer model.
+  ollama:
+    image: ollama/ollama:0.40.16
+    container_name: rag-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m
+      # bge-m3 plus one answer model (change 0039): the backup in LOCAL_CHAIN loads in place of the first, so
+      # Ollama stays at about 4.5 GB instead of keeping both answer models in memory
+      OLLAMA_MAX_LOADED_MODELS: ${OLLAMA_MAX_LOADED_MODELS:-2}
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-5520}:11434"
+    volumes:
+      - rag_ollama:/root/.ollama
+
+  # ---------------------------------------------------------------- Guard (local security models)
+  # Prompt-injection scoring (ProtectAI DeBERTa, ONNX) and PII redaction (Microsoft Presidio).
+  # Internal only: no host port. The model downloads into rag_guard on first start.
+  guard:
+    build: ./guard
+    image: rag-platform/guard:dev
+    container_name: rag-guard
+    restart: unless-stopped
+    environment:
+      RERANK_ENABLED: ${RERANK_ENABLED:-true}
+      RERANK_MODEL: ${RERANK_MODEL:-onnx-community/bge-reranker-v2-m3-ONNX}
+      RERANK_FILE: ${RERANK_FILE:-onnx/model_int8.onnx}
+      RERANK_MAX_TOKENS: ${RERANK_MAX_TOKENS:-320}     # per question+passage pair; cost grows with it
+      RERANK_MAX_WINDOWS: ${RERANK_MAX_WINDOWS:-2}     # start and end of a long passage (change 0038); cost grows with it
+    volumes:
+      - rag_guard:/models
+
+  # ---------------------------------------------------------------- Docling (PDF layout parser)
+  # Change 0045: reads PDFs with their layout - headings, tables with their captions, reading order - instead of
+  # plain text per page. Its models are inside the pinned image (nothing downloads at run time). It sits on an
+  # internal network with no internet access and no host port: only the worker and the console reach it. If it is
+  # down, PDFs are read the old way (pypdfium2) and the document records why.
+  docling:
+    image: ghcr.io/docling-project/docling-serve-cpu:v1.38.2@sha256:7a480a1604fa3b42efeddc7db9527690d9f9bc903226136013e2bfe6b1a4dfb0
+    container_name: rag-docling
+    restart: unless-stopped
+    environment:
+      DOCLING_SERVE_ENABLE_UI: "false"
+      DOCLING_SERVE_ENABLE_REMOTE_SERVICES: "false"     # never calls out (no remote OCR or picture-description APIs)
+      DOCLING_SERVE_ALLOW_EXTERNAL_PLUGINS: "false"
+      ORT_DISABLE_TELEMETRY: "1"                        # onnxruntime usage reports (it has no internet anyway)
+      HF_HUB_OFFLINE: "1"
+      DOCLING_SERVE_MAX_NUM_PAGES: ${DOCLING_MAX_PAGES:-300}
+      DOCLING_SERVE_MAX_FILE_SIZE: ${DOCLING_MAX_FILE_BYTES:-104857600}
+      DOCLING_SERVE_ENG_LOC_NUM_WORKERS: "1"
+      UVICORN_WORKERS: "1"
+      OMP_NUM_THREADS: ${DOCLING_THREADS:-4}
+    networks: [parsing]
+    mem_limit: ${DOCLING_MEMORY:-6g}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+
+  # ---------------------------------------------------------------- Database migrations
+  # One-shot: applies new db/init/*.sql files to an existing database (initdb only runs them on an
+  # empty volume), records them in rag.schema_migrations, and exits. The app services wait for it,
+  # so they never start on a half-migrated database. Builds the shared app image.
+  migrate:
+    build: ./admin
+    image: rag-platform/admin:dev
+    container_name: rag-migrate
+    restart: "no"
+    command: ["python", "-m", "app.migrate"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      MIGRATE_DATABASE_URL: postgresql://${POSTGRES_USER:-rag_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      MIGRATIONS_DIR: /migrations
+    volumes:
+      - ./db/init:/migrations:ro
+
+  # ---------------------------------------------------------------- Admin console
+  admin:
+    image: rag-platform/admin:dev
+    container_name: rag-admin
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://rag_console:${RAG_CONSOLE_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+      ADMIN_SESSION_SECRET: ${ADMIN_SESSION_SECRET:?Set ADMIN_SESSION_SECRET in .env}
+      # Extra origins allowed to post to the console (comma-separated), e.g. a reverse proxy's https URL
+      ADMIN_TRUSTED_ORIGINS: ${ADMIN_TRUSTED_ORIGINS:-}
+    volumes:
+      # Same inbox as the worker; writable here only so the test suite can create test folders.
+      - ${INBOX_DIR:-./data/inbox}:/data/inbox
+      # Read-only view of the backups, so the dashboard can show the last backup's status
+      - ${BACKUP_DIR:-./backups}:/backups:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${CONSOLE_BIND_ADDRESS:-127.0.0.1}:${ADMIN_PORT:-5510}:8000"
+
+  # ---------------------------------------------------------------- Query API
+  # Same image. Runs as rag_app: every request is limited to the API key's tenant and the documents
+  # that user may see. Interactive docs: http://localhost:5530/docs
+  api:
+    image: rag-platform/admin:dev
+    container_name: rag-api
+    restart: unless-stopped
+    # behind the APISIX gateway (change 0019): trust its X-Forwarded-For; the port isn't published, so only
+    # containers on this Compose network can reach the API directly. The gateway replaces any X-Forwarded-For a
+    # client sends with the address it saw (change 0056), so "*" can't be used to fake an address. Never publish
+    # this port.
+    command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers",
+              "--forwarded-allow-ips", "*"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      ollama: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://rag_app:${RAG_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      API_RATE_PER_MINUTE: ${API_RATE_PER_MINUTE:-30}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    expose:
+      - "8000"                        # reached through the gateway below, not from the host
+
+  # ---------------------------------------------------------------- API gateway (change 0019)
+  # Apache APISIX in standalone mode (routes in gateway/apisix.yaml, no etcd, no admin API). It takes over the
+  # API's address, so the chat page, the API docs and scripts keep using http://localhost:5530.
+  gateway:
+    image: apache/apisix:3.20.0-debian
+    container_name: rag-gateway
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    volumes:
+      - ./gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ./gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    environment:
+      # a reverse proxy in front of the gateway (its address or range): its X-Forwarded-For names the real client
+      TRUSTED_PROXY: ${TRUSTED_PROXY:-127.0.0.1}
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9080"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    ports:
+      - "${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-5530}:9080"
+
+  # ---------------------------------------------------------------- Ingestion worker
+  # Same image as the console. Runs as rag_ingest (tenant-isolated): parse -> chunk -> embed.
+  # Scale with: docker compose up -d --scale worker=3
+  worker:
+    image: rag-platform/admin:dev
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+      ollama: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://rag_ingest:${RAG_INGEST_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      OCR_LANGS: ${OCR_LANGS:-eng+hin}
+      OCR_MAX_PAGES: ${OCR_MAX_PAGES:-50}
+      # PDFs go to Docling first (change 0045); empty DOCLING_URL reads them with pypdfium2 only
+      DOCLING_URL: ${DOCLING_URL-http://docling:5001}
+      DOCLING_TIMEOUT: ${DOCLING_TIMEOUT:-600}
+      DOCLING_MAX_PAGES: ${DOCLING_MAX_PAGES:-300}
+    volumes:
+      # Folder sources read sub-folders of this folder. Point INBOX_DIR at e.g. a OneDrive folder.
+      - ${INBOX_DIR:-./data/inbox}:/data/inbox:ro
+    networks: [default, parsing]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      disable: true
+
+  # ---------------------------------------------------------------- Backups
+  # Nightly database dump + incremental copy of the original files, into BACKUP_DIR on this PC.
+  # Commands: docker compose exec backup python -m app.backup [now | list | verify latest | restore NAME --yes]
+  backup:
+    image: rag-platform/admin:dev
+    container_name: rag-backup
+    restart: unless-stopped
+    command: ["python", "-m", "app.backup"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *app-env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rag_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      BACKUP_DATABASE_URL: postgresql://${POSTGRES_USER:-rag_admin}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+      BACKUP_ROOT: /backups
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+      TZ: ${TZ:-America/New_York}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+    healthcheck:
+      disable: true
+
+networks:
+  default:
+  # Docling and the worker only; internal, so Docling has no route to the internet (change 0045)
+  parsing:
+    internal: true
+
+volumes:
+  rag_pgdata:
+  rag_redisdata:
+  rag_miniodata:
+  rag_ollama:
+  rag_guard:

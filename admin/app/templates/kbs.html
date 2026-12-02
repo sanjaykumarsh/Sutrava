@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Knowledge bases{% endblock %}
+{% block content %}
+<h1>Knowledge bases</h1>
+<p class="lead">Each knowledge base is an independently configured collection with its own embedding model, chunking strategy and retrieval settings.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Embedding model</th><th>Chunking</th><th>Sources</th><th>Documents</th><th>Chunks</th></tr></thead>
+  <tbody>
+  {% for kb in rows %}
+    <tr>
+      <td><a href="/kbs/{{ kb.id }}"><strong>{{ kb.name }}</strong></a> <span class="muted">{{ kb.slug }}</span>
+        {% if kb.description %}<div class="muted">{{ kb.description }}</div>{% endif %}</td>
+      <td>{{ kb.model_name }} <span class="muted">({{ kb.dimensions }}d)</span></td>
+      <td>{{ kb.strategy_name }}</td>
+      <td>{{ kb.sources }}</td><td>{{ kb.documents }}</td><td>{{ kb.chunks }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="6" class="muted">No knowledge bases in this tenant yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<form method="post" action="/kbs/sample" class="sample-kb">
+  <button type="submit" class="outline">Add the sample knowledge base</button>
+  <span class="muted">Made-up documents of a fictional bicycle maker, with example questions, to try things out.</span>
+</form>
+
+<details>
+  <summary role="button" class="outline">New knowledge base</summary>
+  <form method="post" action="/kbs">
+    <fieldset class="inline-grid">
+      <label>Name <input name="name" required></label>
+      <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="hr-policies"></label>
+      <label>Embedding model
+        <select name="embedding_model_id">{% for m in models %}<option value="{{ m.id }}">{{ m.name }} ({{ m.dimensions }}d)</option>{% endfor %}</select>
+      </label>
+      <label>Chunking strategy
+        <select name="chunking_strategy_id">
+          <option value="">(use the default)</option>
+          {% for s in strategies %}<option value="{{ s.id }}">{{ s.name }} ({{ s.method }})</option>{% endfor %}
+        </select>
+      </label>
+    </fieldset>
+    <label>Description <input name="description"></label>
+    <button type="submit">Create</button>
+  </form>
+</details>
+{% endblock %}

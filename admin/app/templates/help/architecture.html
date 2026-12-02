@@ -1,0 +1,709 @@
+{% extends "help/_layout.html" %}
+{% set help_page = "architecture" %}
+
+{# A left-to-right flow of steps, wrapping after `per_row` boxes. steps: [(title, detail), ...] #}
+{% macro flow(id, steps, label, per_row=4) -%}
+{% set w, h, gap, rgap, x0, y0 = 200, 64, 40, 44, 40, 16 %}
+{% set rows = ((steps | length) + per_row - 1) // per_row %}
+<svg class="diagram" viewBox="0 0 1000 {{ y0 * 2 + rows * h + (rows - 1) * rgap }}" role="img" aria-label="{{ label }}">
+  <defs><marker id="{{ id }}-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".55"/></marker></defs>
+  {% for title, detail in steps %}
+    {% set r, c = loop.index0 // per_row, loop.index0 % per_row %}
+    {% set x, y = x0 + c * (w + gap), y0 + r * (h + rgap) %}
+    <rect class="box {{ 'accent' if loop.last }}" x="{{ x }}" y="{{ y }}" width="{{ w }}" height="{{ h }}" rx="10"/>
+    <text class="title" x="{{ x + w / 2 }}" y="{{ y + 26 }}" text-anchor="middle">{{ loop.index }}. {{ title }}</text>
+    <text class="small" x="{{ x + w / 2 }}" y="{{ y + 46 }}" text-anchor="middle">{{ detail }}</text>
+    {% if not loop.last %}
+      {% if c < per_row - 1 %}
+        <path class="line" d="M{{ x + w }} {{ y + h / 2 }} H{{ x + w + gap - 2 }}" marker-end="url(#{{ id }}-arrow)"/>
+      {% else %}
+        <path class="line" d="M{{ x + w / 2 }} {{ y + h }} V{{ y + h + rgap / 2 }} H{{ x0 + w / 2 }} V{{ y + h + rgap - 2 }}" marker-end="url(#{{ id }}-arrow)"/>
+      {% endif %}
+    {% endif %}
+  {% endfor %}
+</svg>
+{%- endmacro %}
+
+{% block help_body %}
+<p class="lead">A knowledge-base question-answering platform that runs entirely in Docker on one machine. Documents
+  are ingested, chunked, embedded and linked into a knowledge graph. Questions are answered from them with citations.
+  Confidential documents are only ever processed by local models.</p>
+<p>How the platform is put together: a high-level overview, the data flow, the services, where data lives, how a document becomes
+  searchable, how a question becomes an answer, and how access is enforced.</p>
+
+<div class="toc"><strong>On this page</strong>
+  <ol>
+    <li><a href="#overview">High-level overview</a></li>
+    <li><a href="#dataflow">Data flow</a></li>
+    <li><a href="#components">Components and technology</a></li>
+    <li><a href="#ingestion">How a document becomes searchable</a></li>
+    <li><a href="#answering">How a question is answered</a></li>
+    <li><a href="#security">Security and privacy</a></li>
+    <li><a href="#data">Where data is stored</a></li>
+    <li><a href="#technology">Technology</a></li>
+  </ol>
+</div>
+
+<h2 id="overview">1. High-level overview</h2>
+<p>How data moves through the platform. Documents go in along the top row and questions are answered along the
+  middle row. The bottom row measures answer quality and feeds what it finds back in.</p>
+<figure>
+<svg class="diagram" viewBox="0 0 1100 780" role="img" aria-label="High-level view: documents are ingested along the top row (sources, parse, deduplicate, chunk, guard scan, embed, graph and wiki); questions are answered along the middle row (question, cache, hybrid search, graph and rerank, expand, privacy routing, answer); the bottom row measures quality (traces, feedback, draft cases, evaluation sets, nightly runs, comparison, console reports).">
+  <defs><marker id="hl-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".55"/></marker></defs>
+
+  <!-- lane A: ingest -->
+  <rect class="lane" x="20" y="20" width="1070" height="190" rx="14"/>
+  <text x="40" y="46" class="lane-label">Ingest · worker jobs</text>
+  <g>
+    <rect class="box data" x="40"  y="62" width="130" height="118" rx="10"/>
+    <text x="52"  y="84" class="title">Sources</text>
+    <text x="52"  y="106" class="l">Uploads</text><text x="52" y="122" class="l">Folder, website sync</text>
+    <text x="52"  y="138" class="l">Wiki pages</text><text x="52" y="154" class="l">fed back in</text>
+
+    <rect class="box" x="192" y="62" width="130" height="118" rx="10"/>
+    <text x="204" y="84" class="title">Parse</text>
+    <text x="204" y="106" class="l">PDF, Word, Excel,</text><text x="204" y="122" class="l">PowerPoint, text</text>
+    <text x="204" y="138" class="l">Sheets also become</text><text x="204" y="154" class="l">query tables</text>
+    <text x="204" y="170" class="l">PDF layout: Docling</text>
+
+    <rect class="box" x="344" y="62" width="130" height="118" rx="10"/>
+    <text x="356" y="84" class="title">Deduplicate</text>
+    <text x="356" y="106" class="l">Content hash per</text><text x="356" y="122" class="l">knowledge base</text>
+    <text x="356" y="138" class="l">Copies noted as</text><text x="356" y="154" class="l">"also at"</text>
+
+    <rect class="box" x="496" y="62" width="130" height="118" rx="10"/>
+    <text x="508" y="84" class="title">Chunk</text>
+    <text x="508" y="106" class="l">Method picked per</text><text x="508" y="122" class="l">document; pages,</text>
+    <text x="508" y="138" class="l">table captions,</text><text x="508" y="154" class="l">parent sections</text>
+
+    <rect class="box ai" x="648" y="62" width="130" height="118" rx="10"/>
+    <text x="660" y="84" class="title">Guard scan</text>
+    <text x="660" y="106" class="l">Prompt-injection</text><text x="660" y="122" class="l">score per passage</text>
+    <text x="660" y="138" class="l">≥ 0.99 quarantined</text><text x="660" y="154" class="l">0.90+ flagged</text>
+
+    <rect class="box ai" x="800" y="62" width="130" height="118" rx="10"/>
+    <text x="812" y="84" class="title">Embed</text>
+    <text x="812" y="106" class="l">Gemini (cloud)</text><text x="812" y="122" class="l">bge-m3 (local)</text>
+    <text x="812" y="138" class="l">Confidential:</text><text x="812" y="154" class="l">local only</text>
+    <text x="812" y="170" class="l">(About text: optional)</text>
+
+    <rect class="box ai" x="952" y="62" width="130" height="118" rx="10"/>
+    <text x="964" y="84" class="title">Graph + wiki</text>
+    <text x="964" y="106" class="l">Entities and</text><text x="964" y="122" class="l">relations; wiki pages</text>
+    <text x="964" y="138" class="l">+ a summary per doc,</text><text x="964" y="154" class="l">checked and linted</text>
+  </g>
+  <path class="line" d="M170,121 L190,121" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M322,121 L342,121" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M474,121 L494,121" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M626,121 L646,121" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M778,121 L798,121" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M930,121 L950,121" marker-end="url(#hl-arrow)"/>
+
+  <!-- connectors A -> B -->
+  <path class="line dash" d="M865,180 L865,226 L409,226 L409,288" marker-end="url(#hl-arrow)"/>
+  <text x="560" y="221" class="small">vectors + keyword index (PostgreSQL)</text>
+  <path class="line dash" d="M1017,180 L1017,242 L561,242 L561,288" marker-end="url(#hl-arrow)"/>
+  <text x="700" y="257" class="small">entities and mentions</text>
+
+  <!-- lane B: ask -->
+  <rect class="lane" x="20" y="266" width="1070" height="192" rx="14"/>
+  <text x="40" y="285" class="lane-label">Ask · console chat or query API</text>
+  <g>
+    <rect class="box client" x="40" y="292" width="130" height="134" rx="10"/>
+    <text x="52" y="314" class="title">Question</text>
+    <text x="52" y="336" class="l">Guard: flag or</text><text x="52" y="352" class="l">block injection</text>
+    <text x="52" y="368" class="l">Follow-ups rewritten</text><text x="52" y="384" class="l">Multi-part: split</text>
+    <text x="52" y="400" class="l">into look-ups</text>
+
+    <rect class="box data" x="192" y="292" width="130" height="134" rx="10"/>
+    <text x="204" y="314" class="title">Answer cache</text>
+    <text x="204" y="336" class="l">Redis, first turn</text><text x="204" y="352" class="l">Key: question,</text>
+    <text x="204" y="368" class="l">reader's groups,</text><text x="204" y="384" class="l">config, prompt</text>
+    <text x="204" y="400" class="l">Hit: served at once</text>
+
+    <rect class="box" x="344" y="292" width="130" height="134" rx="10"/>
+    <text x="356" y="314" class="title">Hybrid search</text>
+    <text x="356" y="336" class="l">Vector + keyword,</text><text x="356" y="352" class="l">fused (RRF), per</text>
+    <text x="356" y="368" class="l">look-up + whole</text><text x="356" y="384" class="l">question; expired</text>
+    <text x="356" y="400" class="l">documents left out</text>
+    <text x="356" y="416" class="l">saved filter: folders, tags</text>
+
+    <rect class="box ai" x="496" y="292" width="130" height="134" rx="10"/>
+    <text x="508" y="314" class="title">Graph + rerank</text>
+    <text x="508" y="336" class="l">Entities by name</text><text x="508" y="352" class="l">or meaning; 2 hops</text>
+    <text x="508" y="368" class="l">Cross-encoder</text><text x="508" y="384" class="l">reorders the top</text>
+    <text x="508" y="400" class="l">15 sections</text>
+
+    <rect class="box" x="648" y="292" width="130" height="134" rx="10"/>
+    <text x="660" y="314" class="title">Expand, diversify</text>
+    <text x="660" y="336" class="l">Matched passage</text><text x="660" y="352" class="l">→ whole section</text>
+    <text x="660" y="368" class="l">At most 2 per</text><text x="660" y="384" class="l">document; copies</text>
+    <text x="660" y="400" class="l">folded "also in"</text>
+    <text x="660" y="416" class="l">≤1 wiki page + its docs</text>
+
+    <rect class="box q" x="800" y="292" width="130" height="134" rx="10"/>
+    <text x="812" y="314" class="title">Privacy routing</text>
+    <text x="812" y="336" class="l">Confidential needed?</text><text x="812" y="352" class="l">Yes: local model</text>
+    <text x="812" y="368" class="l">No: cloud, held back</text><text x="812" y="384" class="l">Card, bank numbers</text>
+    <text x="812" y="400" class="l">masked (DLP)</text>
+
+    <rect class="box accent" x="952" y="292" width="130" height="134" rx="10"/>
+    <text x="964" y="314" class="title">Answer</text>
+    <text x="964" y="336" class="l">Model chain, streamed</text><text x="964" y="352" class="l">Sums: checked SQL</text>
+    <text x="964" y="368" class="l">Sentences checked</text><text x="964" y="384" class="l">against sources</text>
+    <text x="964" y="400" class="l">Citations highlighted</text>
+  </g>
+  <path class="line" d="M170,359 L190,359" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M322,359 L342,359" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M474,359 L494,359" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M626,359 L646,359" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M778,359 L798,359" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M930,359 L950,359" marker-end="url(#hl-arrow)"/>
+
+  <!-- connectors B -> C -->
+  <path class="line" d="M1017,426 L1017,508" marker-end="url(#hl-arrow)"/>
+  <text x="1024" y="474" class="small">logged</text>
+  <path class="line dash" d="M409,508 L409,428" marker-end="url(#hl-arrow)"/>
+  <text x="416" y="474" class="small">each case asked through the same pipeline</text>
+
+  <!-- lane C: quality loop (right to left) -->
+  <rect class="lane" x="20" y="482" width="1070" height="196" rx="14"/>
+  <text x="40" y="664" class="lane-label">Measure and improve</text>
+  <g>
+    <rect class="box data" x="952" y="510" width="130" height="122" rx="10"/>
+    <text x="964" y="532" class="title">Traces</text>
+    <text x="964" y="554" class="l">Retrieval traces</text><text x="964" y="570" class="l">in PostgreSQL</text>
+    <text x="964" y="586" class="l">Langfuse spans and</text><text x="964" y="602" class="l">support scores</text>
+
+    <rect class="box client" x="800" y="510" width="130" height="122" rx="10"/>
+    <text x="812" y="532" class="title">Feedback</text>
+    <text x="812" y="554" class="l">👍 / 👎 on each</text><text x="812" y="570" class="l">answer, with a</text>
+    <text x="812" y="586" class="l">reason and</text><text x="812" y="602" class="l">comment</text>
+
+    <rect class="box" x="648" y="510" width="130" height="122" rx="10"/>
+    <text x="660" y="532" class="title">Draft cases</text>
+    <text x="660" y="554" class="l">From 👎 answers</text><text x="660" y="570" class="l">and document</text>
+    <text x="660" y="586" class="l">passages; an admin</text><text x="660" y="602" class="l">approves each</text>
+
+    <rect class="box" x="496" y="510" width="130" height="122" rx="10"/>
+    <text x="508" y="532" class="title">Evaluation set</text>
+    <text x="508" y="554" class="l">Expected files,</text><text x="508" y="570" class="l">facts, privacy,</text>
+    <text x="508" y="586" class="l">refusals, leaks,</text><text x="508" y="602" class="l">guard flags</text>
+
+    <rect class="box" x="344" y="510" width="130" height="122" rx="10"/>
+    <text x="356" y="532" class="title">Nightly run</text>
+    <text x="356" y="554" class="l">03:00 in the</text><text x="356" y="570" class="l">worker; fact judge</text>
+    <text x="356" y="586" class="l">paraphrases; plus a</text><text x="356" y="602" class="l">grounded score</text>
+
+    <rect class="box" x="192" y="510" width="130" height="122" rx="10"/>
+    <text x="204" y="532" class="title">Compare</text>
+    <text x="204" y="554" class="l">Against the</text><text x="204" y="570" class="l">previous run:</text>
+    <text x="204" y="586" class="l">regressed and</text><text x="204" y="602" class="l">fixed cases</text>
+
+    <rect class="box client" x="40" y="510" width="130" height="122" rx="10"/>
+    <text x="52" y="532" class="title">Console reports</text>
+    <text x="52" y="554" class="l">Usage, Unanswered</text><text x="52" y="570" class="l">questions, Evals,</text>
+    <text x="52" y="586" class="l">Security, Data</text><text x="52" y="602" class="l">retention</text>
+  </g>
+  <path class="line" d="M952,571 L932,571" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M800,571 L780,571" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M648,571 L628,571" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M496,571 L476,571" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M344,571 L324,571" marker-end="url(#hl-arrow)"/>
+  <path class="line" d="M192,571 L172,571" marker-end="url(#hl-arrow)"/>
+
+  <!-- cross-cutting -->
+  <rect class="lane note" x="20" y="698" width="1070" height="64" rx="12"/>
+  <text x="40" y="722" class="title">Everywhere</text>
+  <text x="40" y="744" class="l">audit log · nightly retention, legal holds · cache invalidated on document, ACL or class change · jobs resume</text>
+  <text x="140" y="722" class="l">Row-level security by tenant and document ACL · classification decides cloud or local, enforced by database triggers ·</text>
+</svg>
+<figcaption>High-level logical view. Every step stays inside one tenant and respects document permissions.</figcaption>
+<ul class="legend">
+  <li><span style="background:var(--color-base-200);border-color:var(--color-base-300)"></span>Application logic</li>
+  <li><span style="background:color-mix(in oklch, var(--color-accent) 18%, var(--color-base-100));border-color:var(--color-accent)"></span>Model-based step</li>
+  <li><span style="background:color-mix(in oklch, var(--color-success) 18%, var(--color-base-100));border-color:var(--color-success)"></span>Stored data</li>
+  <li><span style="background:color-mix(in oklch, var(--color-warning) 20%, var(--color-base-100));border-color:var(--color-warning)"></span>Privacy decision</li>
+  <li><span style="background:color-mix(in oklch, var(--color-primary) 14%, var(--color-base-100));border-color:var(--color-primary)"></span>Result</li>
+  <li>Dashed arrows: links between rows</li>
+</ul>
+</figure>
+
+<h2 id="dataflow">2. Data flow</h2>
+<p>Where data is stored and what moves between the stores and the processes. Everything inside the dashed line stays
+  on this machine. Only the orange flows go to the internet, and they carry public and internal content only.
+  Confidential passages use the purple flows, to local models. Every flow stays inside one tenant: chat users and
+  API keys through <code>rag_app</code>, tenant admins in the console through <code>rag_tenant_admin</code> (both limited
+  by row-level security); only platform admins (<code>rag_console</code>) work across tenants.</p>
+<figure>
+<svg class="diagram" viewBox="0 0 1100 830" role="img" aria-label="Data flow: people and document sources outside; processes 1 Answer, 2 Ingest, 3 Index, 4 Evaluate, 5 Backup and 6 Retention; data stores D1 to D8 in PostgreSQL, Redis and MinIO; confidential data flows only to local models; only public and internal content goes to the cloud models.">
+  <defs>
+    <marker id="df-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".55"/></marker>
+    <marker id="df-o" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-cloud" d="M0 0 L10 5 L0 10 z"/></marker>
+    <marker id="df-p" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head-local" d="M0 0 L10 5 L0 10 z"/></marker>
+  </defs>
+
+  <!-- boundaries -->
+  <rect class="boundary" x="14" y="14" width="860" height="800" rx="16"/>
+  <text x="30" y="804" class="lane-label">This machine · Docker containers and host</text>
+  <rect class="lane" x="888" y="14" width="200" height="800" rx="16"/>
+  <text x="904" y="804" class="lane-label">Internet</text>
+
+  <!-- external entities -->
+  <rect class="box client" x="30" y="120" width="130" height="80" rx="6"/>
+  <text x="42" y="144" class="title">People</text>
+  <text x="42" y="162" class="small">browser or API key</text>
+  <text x="42" y="180" class="small">ask, rate answers</text>
+  <text x="30" y="222" class="small">→ question, 👍/👎</text>
+  <text x="30" y="238" class="small">← answer, citations</text>
+
+  <rect class="box client" x="30" y="420" width="130" height="80" rx="6"/>
+  <text x="42" y="444" class="title">Document</text>
+  <text x="42" y="460" class="title">sources</text>
+  <text x="42" y="480" class="small">uploads, folder and website sync</text>
+
+  <!-- processes -->
+  <rect class="box" x="215" y="120" width="170" height="80" rx="36"/>
+  <text x="300" y="148" class="title" text-anchor="middle">1  Answer</text>
+  <text x="300" y="166" class="small" text-anchor="middle">search, SQL, privacy,</text>
+  <text x="300" y="182" class="small" text-anchor="middle">mask, generate, check</text>
+
+  <rect class="box ext" x="215" y="272" width="170" height="64" rx="8"/>
+  <text x="228" y="296" class="title">Langfuse</text>
+  <text x="228" y="314" class="small">on the host · traces, prompts</text>
+
+  <rect class="box" x="215" y="420" width="170" height="80" rx="36"/>
+  <text x="300" y="448" class="title" text-anchor="middle">2  Ingest</text>
+  <text x="300" y="466" class="small" text-anchor="middle">parse, deduplicate,</text>
+  <text x="300" y="482" class="small" text-anchor="middle">chunk, load sheets</text>
+
+  <rect class="box" x="215" y="580" width="170" height="80" rx="36"/>
+  <text x="300" y="608" class="title" text-anchor="middle">4  Evaluate, report</text>
+  <text x="300" y="626" class="small" text-anchor="middle">evals, usage analytics,</text>
+  <text x="300" y="642" class="small" text-anchor="middle">unanswered questions</text>
+
+  <rect class="box" x="700" y="300" width="160" height="80" rx="36"/>
+  <text x="780" y="328" class="title" text-anchor="middle">3  Index</text>
+  <text x="780" y="346" class="small" text-anchor="middle">scan, embed,</text>
+  <text x="780" y="362" class="small" text-anchor="middle">extract graph, wiki</text>
+
+  <rect class="box" x="700" y="520" width="160" height="70" rx="34"/>
+  <text x="780" y="550" class="title" text-anchor="middle">5  Backup</text>
+  <text x="780" y="568" class="small" text-anchor="middle">daily at 02:00</text>
+
+  <rect class="box local" x="700" y="104" width="160" height="112" rx="10"/>
+  <text x="712" y="132" class="title">Local models</text>
+  <text x="712" y="152" class="small">Ollama: bge-m3, granite4.2</text>
+  <text x="712" y="168" class="small">Guard: injection scan,</text>
+  <text x="712" y="184" class="small">rerank, PII masking,</text>
+  <text x="712" y="200" class="small">NLI answer checks</text>
+
+  <rect class="box ext" x="700" y="650" width="160" height="64" rx="8"/>
+  <text x="712" y="674" class="title">Backups folder</text>
+  <text x="712" y="692" class="small">DB dumps + files, 14 days</text>
+
+  <!-- data stores (DFD style: id cell + name) -->
+  <g>
+    <rect class="box data" x="440" y="80" width="210" height="44"/><path class="line" d="M478,80 L478,124"/>
+    <text x="447" y="107" class="store-id">D6</text><text x="486" y="98" class="sn">Answer cache</text>
+    <text x="486" y="115" class="small">Redis · first-turn answers</text>
+
+    <rect class="box data" x="440" y="140" width="210" height="44"/><path class="line" d="M478,140 L478,184"/>
+    <text x="447" y="167" class="store-id">D5</text><text x="486" y="158" class="sn">Chats, feedback, traces</text>
+    <text x="486" y="175" class="small">PostgreSQL · kept 365 days</text>
+
+    <rect class="box data" x="440" y="230" width="210" height="44"/><path class="line" d="M478,230 L478,274"/>
+    <text x="447" y="257" class="store-id">D3</text><text x="486" y="248" class="sn">Search index</text>
+    <text x="486" y="265" class="small">vectors (HNSW) + full text</text>
+
+    <rect class="box data" x="440" y="290" width="210" height="44"/><path class="line" d="M478,290 L478,334"/>
+    <text x="447" y="317" class="store-id">D4</text><text x="486" y="308" class="sn">Graph + wiki</text>
+    <text x="486" y="325" class="small">entities, relations, pages</text>
+
+    <rect class="box data" x="440" y="380" width="210" height="44"/><path class="line" d="M478,380 L478,424"/>
+    <text x="447" y="407" class="store-id">D2</text><text x="486" y="398" class="sn">Documents + chunks</text>
+    <text x="486" y="415" class="small">ACL + classification</text>
+
+    <rect class="box data" x="440" y="440" width="210" height="44"/><path class="line" d="M478,440 L478,484"/>
+    <text x="447" y="467" class="store-id">D1</text><text x="486" y="458" class="sn">Files</text>
+    <text x="486" y="475" class="small">MinIO · original + parsed</text>
+
+    <rect class="box data" x="440" y="520" width="210" height="44"/><path class="line" d="M478,520 L478,564"/>
+    <text x="447" y="547" class="store-id">D8</text><text x="486" y="538" class="sn">Spreadsheet tables</text>
+    <text x="486" y="555" class="small">rag_data · read by rag_sql</text>
+
+    <rect class="box data" x="440" y="590" width="210" height="44"/><path class="line" d="M478,590 L478,634"/>
+    <text x="447" y="617" class="store-id">D7</text><text x="486" y="608" class="sn">Eval sets + runs</text>
+    <text x="486" y="625" class="small">incl. drafts from 👎 in D5</text>
+  </g>
+
+  <!-- cloud services -->
+  <rect class="box ext" x="900" y="150" width="175" height="80" rx="10"/>
+  <text x="912" y="174" class="title">Google Gemini</text>
+  <text x="912" y="194" class="small">embeddings, answers</text>
+  <text x="912" y="212" class="small">first in the chain</text>
+  <rect class="box ext" x="900" y="260" width="175" height="70" rx="10"/>
+  <text x="912" y="284" class="title">OpenRouter</text>
+  <text x="912" y="304" class="small">fallback answers, no data collection</text>
+  <rect class="box q" x="900" y="360" width="175" height="134" rx="10"/>
+  <text x="912" y="382" class="title">Sent out</text>
+  <text x="912" y="402" class="l">Public and internal (per KB:</text>
+  <text x="912" y="418" class="l">public only, or nothing)</text>
+  <text x="912" y="440" class="title">Never sent</text>
+  <text x="912" y="460" class="l">Confidential, restricted</text>
+  <text x="912" y="480" class="l">Masked card, bank numbers</text>
+
+  <!-- flows: people and answer -->
+  <path class="line" d="M160,145 L213,145" marker-end="url(#df-g)"/>
+  <path class="line" d="M215,180 L162,180" marker-end="url(#df-g)"/>
+  <path class="line" d="M385,140 C410,140 412,102 438,102" marker-end="url(#df-g)" marker-start="url(#df-g)"/>
+  <path class="line" d="M385,165 L438,162" marker-end="url(#df-g)"/>
+  <path class="line" d="M440,252 C410,252 410,192 387,190" marker-end="url(#df-g)"/>
+  <text x="392" y="226" class="small">passages</text>
+  <path class="line" d="M440,312 C380,312 362,262 362,202" marker-end="url(#df-g)"/>
+  <path class="line" d="M300,200 L300,270" marker-end="url(#df-g)"/>
+  <text x="306" y="240" class="small">trace, PII redacted</text>
+
+  <!-- answer to models -->
+  <path class="flow-local" d="M285,120 L285,62 L780,62 L780,108" marker-end="url(#df-p)"/>
+  <text x="500" y="56" class="small">question + passages of any class</text>
+  <path class="flow-cloud" d="M325,120 L325,34 L1080,34 L1080,295 L1077,295" marker-end="url(#df-o)"/>
+  <path class="flow-cloud" d="M985,34 L985,148" marker-end="url(#df-o)"/>
+  <text x="500" y="28" class="small">question + public / internal passages</text>
+
+  <!-- ingest -->
+  <path class="line" d="M160,460 L213,460" marker-end="url(#df-g)"/>
+  <text x="166" y="452" class="small">files</text>
+  <path class="line" d="M385,445 L438,404" marker-end="url(#df-g)"/>
+  <path class="line" d="M385,470 L438,464" marker-end="url(#df-g)"/>
+
+  <!-- index -->
+  <path class="line" d="M650,402 C676,402 676,350 698,350" marker-end="url(#df-g)"/>
+  <text x="656" y="424" class="small">chunks</text>
+  <path class="line" d="M700,322 C672,322 672,252 652,252" marker-end="url(#df-g)"/>
+  <path class="line" d="M700,338 C676,338 676,312 652,312" marker-end="url(#df-g)"/>
+  <path class="flow-local" d="M780,300 L780,212" marker-end="url(#df-p)"/>
+  <text x="788" y="262" class="small">any class</text>
+  <path class="flow-cloud" d="M860,330 C882,330 880,200 898,200" marker-end="url(#df-o)"/>
+
+  <!-- evaluate -->
+  <path class="line" d="M385,612 L438,612" marker-end="url(#df-g)" marker-start="url(#df-g)"/>
+  <path class="line" d="M215,620 L198,620 L198,196 L213,196" marker-end="url(#df-g)"/>
+  <text x="30" y="596" class="small">eval questions, asked</text>
+  <text x="30" y="611" class="small">as test identities</text>
+
+  <!-- spreadsheet tables -->
+  <path class="line" d="M385,488 C412,488 414,536 438,536" marker-end="url(#df-g)"/>
+  <text x="392" y="512" class="small">sheets</text>
+  <path class="flow-local" d="M440,548 C404,548 400,250 372,202" marker-end="url(#df-p)"/>
+  <text x="404" y="585" class="small">query results</text>
+
+  <!-- retention -->
+  <rect class="box" x="215" y="700" width="170" height="70" rx="34"/>
+  <text x="300" y="728" class="title" text-anchor="middle">6  Retention</text>
+  <text x="300" y="746" class="small" text-anchor="middle">nightly, skips legal holds</text>
+  <path class="line" d="M385,726 C676,726 676,470 652,466" marker-end="url(#df-g)"/>
+  <path class="line" d="M385,752 C688,752 688,166 652,164" marker-end="url(#df-g)"/>
+  <text x="392" y="782" class="small">deletes old chats + traces (D5), old files (D1), Langfuse traces</text>
+
+  <!-- backup -->
+  <path class="line" d="M650,470 C680,470 680,555 698,555" marker-end="url(#df-g)"/>
+  <text x="712" y="512" class="small">DB dump + files</text>
+  <path class="line" d="M780,590 L780,648" marker-end="url(#df-g)"/>
+</svg>
+<figcaption>Data flow diagram: processes 1–6, data stores D1–D8.</figcaption>
+<ul class="legend">
+  <li><i class="leg-line"></i>Data flow on this machine</li>
+  <li><i class="leg-line leg-local"></i>May carry confidential data: local models only</li>
+  <li><i class="leg-line leg-cloud"></i>Leaves the machine: public and internal only</li>
+  <li><span style="background:color-mix(in oklch, var(--color-success) 18%, var(--color-base-100));border-color:var(--color-success)"></span>D1–D8 data stores</li>
+  <li><span style="background:var(--color-base-200);border-color:var(--color-base-300)"></span>1–6 processes</li>
+</ul>
+</figure>
+
+<h2 id="components">3. Components and technology</h2>
+<p>Everything runs as Docker containers on one machine, started with <code>docker compose up -d</code>. The admin
+  console, the API and the worker are the same Python image doing different jobs.</p>
+<figure>
+<svg class="diagram" viewBox="0 0 1100 740" role="img" aria-label="Components and technology: browsers and programs reach the admin console, the query API and chat page; the worker and the migrate and backup services run beside them; local AI services (guard and Ollama) and the data stores (PostgreSQL with pgvector, Redis, MinIO) stay on this machine; Gemini, OpenRouter and Langfuse are outside services that receive public and internal content only.">
+  <defs><marker id="ct-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+    <path d="M0 0 L10 5 L0 10 z" fill="currentColor" opacity=".55"/></marker></defs>
+
+  <!-- clients -->
+  <rect class="box client" x="60" y="18" width="320" height="62" rx="10"/>
+  <text x="76" y="44" class="title">Platform admins, tenant admins, chat users</text>
+  <text x="76" y="64" class="small">Web browser · console login (argon2id) · CSRF-checked</text>
+  <rect class="box client" x="440" y="18" width="320" height="62" rx="10"/>
+  <text x="456" y="44" class="title">Apps, scripts and AI tools</text>
+  <text x="456" y="64" class="small">/v1 REST · A2UI 1.0 · /mcp · API key (rag_…)</text>
+
+  <!-- docker zone -->
+  <rect class="lane" x="20" y="110" width="805" height="612" rx="14"/>
+  <text x="40" y="134" class="lane-label">Docker Compose · one machine</text>
+
+  <!-- app tier -->
+  <text x="440" y="160" class="small">App tier · image rag-platform/admin · Python, FastAPI</text>
+  <rect class="box accent" x="40" y="170" width="180" height="120" rx="10"/>
+  <text x="52" y="192" class="title">Admin console</text>
+  <text x="52" y="208" class="small">FastAPI + Jinja · :5510</text>
+  <text x="52" y="230" class="l">Platform admin: all tenants</text>
+  <text x="52" y="246" class="l">Tenant admin: own tenant</text>
+  <text x="52" y="262" class="l">(rag_tenant_admin, RLS)</text>
+
+  <rect class="box accent" x="235" y="170" width="180" height="120" rx="10"/>
+  <text x="247" y="192" class="title">Query API</text>
+  <text x="247" y="208" class="small">FastAPI · internal :8000</text>
+  <text x="247" y="230" class="l">Ask: multi-step, SQL on</text>
+  <text x="247" y="246" class="l">sheets, answer checks</text>
+  <text x="247" y="262" class="l">Chat page, wiki, viewer</text>
+  <text x="247" y="278" class="l">MCP /mcp: public-access only</text>
+
+  <rect class="box accent" x="430" y="170" width="180" height="120" rx="10"/>
+  <text x="442" y="192" class="title">Worker</text>
+  <text x="442" y="208" class="small">jobs queued in PostgreSQL</text>
+  <text x="442" y="230" class="l">Parse, chunk, embed,</text>
+  <text x="442" y="246" class="l">sheet tables, graph, wiki</text>
+  <text x="442" y="262" class="l">Nightly evals, retention</text>
+  <text x="442" y="278" class="l">PDF layout: Docling (no internet)</text>
+
+  <rect class="box accent" x="625" y="170" width="180" height="120" rx="10"/>
+  <text x="637" y="192" class="title">Migrate · Backup</text>
+  <text x="637" y="208" class="small">one-shot · daily at 02:00</text>
+  <text x="637" y="230" class="l">SQL migrations 00–30,</text>
+  <text x="637" y="246" class="l">DB dump + file copy,</text>
+  <text x="637" y="262" class="l">restore check</text>
+
+  <!-- AI tier -->
+  <text x="40" y="340" class="small">Local AI services (no data leaves the machine)</text>
+  <rect class="box ai" x="40" y="350" width="370" height="120" rx="10"/>
+  <text x="52" y="372" class="title">Guard</text>
+  <text x="52" y="388" class="small">ONNX Runtime · reranker on the GPU when on · pinned</text>
+  <text x="52" y="410" class="l">ProtectAI DeBERTa: prompt-injection scoring</text>
+  <text x="52" y="426" class="l">Presidio: PII redaction, answer masking (DLP)</text>
+  <text x="52" y="442" class="l">bge-reranker-v2-m3 (int8): reranking</text>
+  <text x="52" y="458" class="l">mDeBERTa NLI (int8): answer checking</text>
+
+  <rect class="box ai" x="430" y="350" width="375" height="120" rx="10"/>
+  <text x="442" y="372" class="title">Ollama</text>
+  <text x="442" y="388" class="small">local model server · :5520 · digests pinned</text>
+  <text x="442" y="410" class="l">bge-m3: embeddings (fallback + confidential)</text>
+  <text x="442" y="426" class="l">granite4.2:3b (backup qwen3.5:4b): answers, judge, SQL</text>
+  <text x="442" y="442" class="l">Used whenever data must stay local · NVIDIA GPU optional</text>
+
+  <!-- data tier -->
+  <text x="40" y="520" class="small">Data tier (Docker volumes)</text>
+  <rect class="box data" x="40" y="530" width="370" height="148" rx="10"/>
+  <text x="52" y="552" class="title">PostgreSQL 17 + pgvector</text>
+  <text x="52" y="568" class="small">:5500 · the single source of truth</text>
+  <text x="52" y="590" class="l">Metadata, vectors (HNSW), full-text search</text>
+  <text x="52" y="606" class="l">Knowledge graph, wiki, chats, feedback</text>
+  <text x="52" y="622" class="l">Job queue, evaluations, audit log</text>
+  <text x="52" y="638" class="l">RLS: tenant (incl. tenant admins) + ACL</text>
+  <text x="52" y="654" class="l">rag_data: spreadsheet tables, read by rag_sql</text>
+  <text x="52" y="670" class="l">Retention rules, legal holds, usage prices</text>
+
+  <rect class="box data" x="430" y="530" width="180" height="130" rx="10"/>
+  <text x="442" y="552" class="title">Redis 8</text>
+  <text x="442" y="568" class="small">:5501</text>
+  <text x="442" y="590" class="l">Answer cache</text>
+  <text x="442" y="606" class="l">Job notifications</text>
+  <text x="442" y="622" class="l">Circuit breakers</text>
+
+  <rect class="box data" x="625" y="530" width="180" height="130" rx="10"/>
+  <text x="637" y="552" class="title">MinIO</text>
+  <text x="637" y="568" class="small">S3 object store · :5502</text>
+  <text x="637" y="590" class="l">Original files</text>
+  <text x="637" y="606" class="l">Parsed text</text>
+  <text x="637" y="622" class="l">Document versions</text>
+  <text x="637" y="638" class="l">Old files removed by</text>
+  <text x="637" y="654" class="l">nightly retention</text>
+
+  <text x="40" y="706" class="small">Volumes: rag_pgdata · rag_redisdata · rag_miniodata · rag_ollama · rag_guard</text>
+
+  <!-- arrows inside docker -->
+  <path class="line" d="M200,80 L140,168" marker-end="url(#ct-arrow)"/>
+  <path class="line" d="M600,80 L440,112" marker-end="url(#ct-arrow)"/>
+  <rect class="box accent" x="290" y="113" width="168" height="36" rx="8"/>
+  <text x="302" y="128" class="title">APISIX gateway · :5530</text>
+  <text x="302" y="143" class="small">rate limits · sign-in limit</text>
+  <path class="line" d="M350,149 L340,168" marker-end="url(#ct-arrow)"/>
+  <path class="line" d="M385,290 L385,348" marker-end="url(#ct-arrow)"/>
+  <text x="314" y="324" class="small">scan, rerank</text>
+  <path class="line" d="M620,290 L620,348" marker-end="url(#ct-arrow)"/>
+  <text x="627" y="324" class="small">embed, generate</text>
+  <path class="line" d="M420,290 L420,528" marker-end="url(#ct-arrow)"/>
+  <text x="300" y="500" class="small">SQL as RLS roles</text>
+
+  <!-- external zone -->
+  <rect class="lane" x="845" y="110" width="240" height="612" rx="14"/>
+  <text x="862" y="134" class="lane-label">Outside the containers</text>
+
+  <rect class="box ext" x="860" y="170" width="210" height="96" rx="10"/>
+  <text x="872" y="192" class="title">Google Gemini</text>
+  <text x="872" y="212" class="l">Embeddings (primary index)</text>
+  <text x="872" y="228" class="l">Answers (first in chain)</text>
+  <text x="872" y="250" class="small">public + internal content only</text>
+
+  <rect class="box ext" x="860" y="280" width="210" height="80" rx="10"/>
+  <text x="872" y="302" class="title">OpenRouter</text>
+  <text x="872" y="322" class="l">Fallback answer model · no data collection</text>
+  <text x="872" y="342" class="small">public + internal content only</text>
+
+  <rect class="box ext" x="860" y="374" width="210" height="96" rx="10"/>
+  <text x="872" y="396" class="title">Langfuse</text>
+  <text x="872" y="412" class="small">on the host · :3000</text>
+  <text x="872" y="434" class="l">Traces (PII redacted), scores</text>
+  <text x="872" y="450" class="l">Prompts · old traces deleted</text>
+
+  <rect class="box ext" x="860" y="530" width="210" height="80" rx="10"/>
+  <text x="872" y="552" class="title">Backups folder</text>
+  <text x="872" y="572" class="l">On this PC, 14 days kept</text>
+  <text x="872" y="590" class="small">DB dumps + original files</text>
+
+  <rect class="box q" x="860" y="630" width="210" height="76" rx="10"/>
+  <text x="872" y="652" class="title">Privacy rule</text>
+  <text x="872" y="672" class="l">Confidential and restricted data,</text>
+  <text x="872" y="688" class="l">or more per knowledge base, stays local</text>
+
+  <!-- arrows to outside -->
+  <path class="line dash" d="M805,215 L858,215" marker-end="url(#ct-arrow)"/>
+  <path class="line dash" d="M805,232 C832,232 832,320 858,320" marker-end="url(#ct-arrow)"/>
+  <path class="line dash" d="M805,250 C838,250 838,420 858,420" marker-end="url(#ct-arrow)"/>
+  <path class="line" d="M805,272 C838,272 832,570 858,570" marker-end="url(#ct-arrow)"/>
+</svg>
+<figcaption>Components and technology: what runs where. Every container port is bound to 127.0.0.1 unless an admin publishes the chat page and API (or the console) on a
+  network, every script and
+  style is served from the image (no CDN), and every page carries a Content-Security-Policy. A monthly cloud budget per
+  tenant switches answers to local models when reached. Cloud services
+  receive public and internal content only.</figcaption>
+<ul class="legend">
+  <li><span style="background:color-mix(in oklch, var(--color-primary) 12%, var(--color-base-100));border-color:var(--color-primary)"></span>Application services</li>
+  <li><span style="background:color-mix(in oklch, var(--color-accent) 18%, var(--color-base-100));border-color:var(--color-accent)"></span>Local AI services</li>
+  <li><span style="background:color-mix(in oklch, var(--color-success) 18%, var(--color-base-100));border-color:var(--color-success)"></span>Data stores</li>
+  <li><span style="background:color-mix(in oklch, oklch(72% 0.15 60) 16%, var(--color-base-100));border-color:oklch(72% 0.15 60)"></span>Outside services</li>
+  <li>Dashed arrows: leave the containers</li>
+</ul>
+</figure>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Service</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td><strong>admin</strong> (console)</td><td>Web console for admins: knowledge bases, sources and uploads, chunking strategies with live preview, prompts, models, users and keys, evaluations, security review, jobs, cache, backups, retention, audit. Platform admins work as <code>rag_console</code> across tenants; tenant admins run as <code>rag_tenant_admin</code>, which row-level security limits to their own tenant.</td></tr>
+    <tr><td><strong>gateway</strong></td><td>Apache APISIX in front of the API, on <code>127.0.0.1:5530</code> (or the address in <code>API_BIND_ADDRESS</code>). It works out each client's address (from a trusted reverse proxy's <code>X-Forwarded-For</code> only, <code>TRUSTED_PROXY</code>) and replaces any <code>X-Forwarded-For</code> a client sends, so the API's per-address sign-in limit can't be dodged. Limits each address to 20 requests a second (bursts of 40) and 10 sign-in attempts a minute, allows uploads up to 110 MB, leaves streamed answers unbuffered, and logs no query strings or headers. Routes are in <code>gateway/apisix.yaml</code>; there is no admin API or dashboard.</td></tr>
+    <tr><td><strong>api</strong></td><td>The query and ingest API (<code>/v1/…</code>), the MCP endpoint for AI tools (<code>/mcp</code>: only public-access documents cloud models may read, enforced by row-level security), the chat page (<code>/chat</code>), this user guide (<code>/help</code>) and the API docs (<code>/docs</code>). Runs as the restricted database role <code>rag_app</code>. Its own port (8000) is reachable only inside Docker; browsers and scripts go through the gateway.</td></tr>
+    <tr><td><strong>worker</strong></td><td>Background jobs: parse, chunk, embed, knowledge-graph extraction, wiki compilation, folder and website sync (one public site, main text only, public addresses only), evaluation runs. Scale with <code>docker compose up -d --scale worker=3</code>.</td></tr>
+    <tr><td><strong>postgres</strong></td><td>All structured data: tenants, people, permissions, documents, passages, vectors (pgvector), keyword index, graph, wiki, conversations, jobs, audit log. Row-level security lives here.</td></tr>
+    <tr><td><strong>redis</strong></td><td>Answer cache, configuration versions (which expire cached answers), job wake-up notifications, sessions and rate limits.</td></tr>
+    <tr><td><strong>minio</strong></td><td>S3-compatible storage for original files and their parsed text.</td></tr>
+    <tr><td><strong>ollama</strong></td><td>Local models: <code>bge-m3</code> embeddings and a small local answer model, used for confidential content and when cloud models fail.</td></tr>
+    <tr><td><strong>docling</strong></td><td>Reads PDFs with their layout: headings, tables with their captions, reading order; running page headers and footers are left out. Its models are inside the pinned image, and it sits on an internal network with no internet access and no host port; only the worker reaches it. Scanned PDFs, PDFs over 300 pages, and any PDF it can&#39;t read are read the old way (text layer, Tesseract OCR for scans).</td></tr>
+    <tr><td><strong>guard</strong></td><td>Local guardrails: prompt-injection scoring, personal-data redaction and the answer checker on the CPU, and the cross-encoder reranker, on the NVIDIA GPU when <code>docker-compose.gpu.yml</code> is on (it then reads 50 candidates in about 2 s instead of 20 in about 9 s). onnxruntime telemetry is switched off.</td></tr>
+    <tr><td><strong>backup</strong></td><td>Nightly database dump and file copy into the <code>backups/</code> folder.</td></tr>
+    <tr><td><strong>migrate</strong></td><td>Runs once at start-up and applies new database migrations; the other services start only if it succeeds.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="ingestion">4. How a document becomes searchable</h2>
+<figure>
+{{ flow("ing", [
+  ("Add", "upload · folder or website sync · API"),
+  ("Store", "original in MinIO, new version"),
+  ("Parse", "text, tables, pages, OCR"),
+  ("Chunk", "strategy picks passages"),
+  ("Scan", "guard checks for injection"),
+  ("Embed", "local bge-m3, then cloud"),
+  ("Index", "keywords + vectors"),
+  ("Searchable", "document is active"),
+], "Ingestion: add, store, parse, chunk, scan, embed, index, searchable") }}
+<figcaption>Parse, chunk (with the guard scan) and embed run as jobs in the database queue, picked up by a worker. Failures retry with back-off and show on the Jobs page.</figcaption>
+</figure>
+<ul>
+  <li><strong>Versions.</strong> Uploading to the same path makes a new version; identical content is recognised and not stored twice.</li>
+  <li><strong>PDF layout.</strong> PDFs are read by Docling, so headings become sections and a table stays together with its caption. If Docling is down, the PDF is read as plain text and the document says so.</li>
+  <li><strong>Chunking.</strong> The knowledge base's strategy decides how text is split. <em>Automatic</em> measures each document (tables, code, Q&amp;A, slides, headings, long prose) and records which method it chose and why.</li>
+  <li><strong>Two embedding models.</strong> Every passage gets a local vector (always) and a cloud vector (when allowed). A document is searchable as soon as the local one is done; confidential documents only ever get local vectors.</li>
+  <li><strong>Spreadsheets</strong> are also loaded as query tables, so questions like "total per month" are computed with checked SQL instead of guessed.</li>
+  <li><strong>Optional graph and wiki.</strong> When turned on for a knowledge base, people, roles, events and their relations are extracted and compiled into wiki pages.</li>
+</ul>
+
+<h2 id="answering">5. How a question is answered</h2>
+<figure>
+{{ flow("ans", [
+  ("Ask", "chat page or POST /v1/chat"),
+  ("Understand", "rewrite follow-ups, score input"),
+  ("Search", "vectors + keywords, permitted only"),
+  ("Rerank", "cross-encoder keeps the best"),
+  ("Route", "local model if confidential"),
+  ("Answer", "streams with [n] citations"),
+  ("Check", "sentences vs. sources"),
+  ("Record", "history, trace, feedback"),
+], "Answering: ask, understand, search, rerank, route, answer, check, record") }}
+<figcaption>Steps 3 to 7 run inside the asker's security context, so only documents they may read are ever retrieved.</figcaption>
+</figure>
+<ul>
+  <li><strong>Follow-ups</strong> such as "and what about May?" are rewritten into standalone questions using the conversation.</li>
+  <li><strong>Hybrid search</strong> combines meaning (vectors) and exact words (full-text), adds synonyms from the glossary, and folds near-duplicate copies of the same text into one result. A wiki page that matches brings the passages it was written from, and an answer keeps at most one wiki page, so the governing document is the one cited. With a saved filter, only the chosen folders and tags are searched; the database enforces it like a permission, so every step (graph passages, neighbouring passages, spreadsheet tables) stays inside the filter.</li>
+  <li><strong>Model chain.</strong> Answers try Gemini first, then OpenRouter, then the local model. A model that fails is skipped for a minute.</li>
+  <li><strong>Privacy routing.</strong> If a confidential or restricted passage is clearly relevant, or it is the only source that mentions a name the question asks about, the whole answer is written by the local model, and traces record only passage ids.</li>
+  <li><strong>Multi-step questions</strong> are split into sub-questions, and spreadsheet questions are answered from a checked SQL query, shown as "How this was calculated".</li>
+  <li><strong>Cache.</strong> Identical questions from people with the same permissions are served from cache until the knowledge base or its documents change.</li>
+  <li><strong>"I don't know".</strong> When the sources don't cover a question the answer says so, and the question appears in the Unanswered questions report.</li>
+</ul>
+
+<h2 id="security">6. Security and privacy</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Layer</th><th>How it is enforced</th></tr></thead>
+  <tbody>
+    <tr><td>Sign-in</td><td>People use a username and password (Argon2id hashes, lock-out after 5 failures). Admins use the console, members only the chat page. Programs use API keys, stored only as hashes.</td></tr>
+    <tr><td>Website sources</td><td>The worker fetches only the configured site, over http or https, and only public internet addresses: every request and redirect is checked before connecting and again on the connected address, so links can't reach this PC, the Docker services, private networks or cloud metadata. Pages are size- and time-limited, <code>robots.txt</code> is obeyed, and fetched text goes through the injection guard.</td></tr>
+    <tr><td>AI tools (MCP)</td><td><code>/mcp</code> takes API keys only (never the chat cookie) and only localhost Host headers. Its requests run with the channel <code>mcp</code>: row-level security then shows only public-access documents in classifications the knowledge base lets cloud models read, on knowledge bases that turned MCP on, and hides the knowledge graph and spreadsheet tables. The key's groups are ignored, and cached answers never cross channels.</td></tr>
+    <tr><td>Tenant isolation</td><td>Row-level security on every table: a request can only see rows of its own tenant. That includes a tenant admin in the console; only platform admins can switch tenants or manage tenants, embedding models and backups.</td></tr>
+    <tr><td>Document permissions</td><td>Row-level security compares each document's ACL with the asker's user and groups, for documents, passages, graph, wiki and tables. No security context means no rows at all.</td></tr>
+    <tr><td>Personal data</td><td>Conversations, messages and feedback are visible only to their owner.</td></tr>
+    <tr><td>Classification</td><td>Confidential and restricted content is never sent to cloud models, for embedding or answering. Per knowledge base, <em>Cloud models may see</em> can tighten this to public content only, or to nothing (the question, documents and answer all stay on this machine). OpenRouter is asked to use only providers that don't store or train on prompts.</td></tr>
+    <tr><td>Guardrails</td><td>Passages that look like prompt injection are quarantined for review; questions are scored; contact details are redacted from traces and wiki pages. Passages flagged for review aren't repeated into wiki pages until approved.</td></tr>
+    <tr><td>Model output in the browser</td><td>Answers and wiki pages are rendered by one safe-Markdown helper: no images or embedded content, and links to other sites become plain text, so a planted instruction can't make the browser send data elsewhere. A Content-Security-Policy lets pages load scripts, images and fonts only from this site and send requests only back to it.</td></tr>
+    <tr><td>Supply chain</td><td>Every script, style and font is built into the image from pinned packages; nothing loads from a CDN. The guard's models are pinned to Hugging Face commits and the Ollama models to digests; the dashboard shows whether each matches its pin, and a pulled model with another digest is refused.</td></tr>
+    <tr><td>Cost</td><td>A platform admin can give each tenant a monthly cloud budget. Once the estimated cloud cost reaches it, that tenant's answers use local models only until the month ends.</td></tr>
+    <tr><td>Retention</td><td>A nightly job removes old conversations, retrieval traces and the stored files of replaced or deleted documents, by policy. Legal holds block deletion; a person's data can be erased on request. Every admin action is in the audit log, as metadata only.</td></tr>
+    <tr><td>Network</td><td>Every port listens on 127.0.0.1 by default. <code>API_BIND_ADDRESS</code> and <code>CONSOLE_BIND_ADDRESS</code> can publish the gateway and the console on a network; PostgreSQL, Redis, MinIO, Ollama and the API itself never are. Secrets live in <code>.env</code>, which is never committed.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="data">7. Where data is stored</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Data</th><th>Stored in</th><th>Backed up</th></tr></thead>
+  <tbody>
+    <tr><td>Original files and parsed text</td><td>MinIO (<code>data/</code> volume)</td><td>Nightly file copy</td></tr>
+    <tr><td>Documents, passages, vectors, permissions, graph, wiki, conversations, evaluations, audit</td><td>PostgreSQL</td><td>Nightly dump</td></tr>
+    <tr><td>Answer cache, sessions, rate limits</td><td>Redis</td><td>No (rebuilt automatically)</td></tr>
+    <tr><td>Prompts and traces</td><td>Langfuse (prompts are also saved locally)</td><td>By Langfuse</td></tr>
+    <tr><td>Secrets and settings</td><td><code>.env</code></td><td>Keep your own copy safe</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Restoring is described in <code>docs/RESTORE.md</code> in the repository.</p>
+
+<h2 id="technology">8. Technology</h2>
+<div class="table-wrap">
+<table>
+  <tbody>
+    <tr><th>Application</th><td>Python 3.15 (the guard: 3.12), FastAPI, Jinja2, htmx 4 and three.js charts (console), a single static page (chat)</td></tr>
+    <tr><th>Database</th><td>PostgreSQL 17 with pgvector, full-text search and row-level security</td></tr>
+    <tr><th>Parsing</th><td>pypdfium2, python-docx, python-pptx, openpyxl, xlrd, Tesseract OCR (English and Hindi)</td></tr>
+    <tr><th>Models</th><td>Gemini (embeddings and answers), OpenRouter (backup answers), Ollama with <code>bge-m3</code> and a small local answer model</td></tr>
+    <tr><th>Guardrails</th><td>ONNX Runtime (CPU, the reranker optionally on an NVIDIA GPU): a DeBERTa prompt-injection classifier, Presidio for personal data, a bge cross-encoder reranker</td></tr>
+    <tr><th>Look</th><td>Tailwind CSS and daisyUI, Inter font and Lucide icons, all built into the image from pinned versions</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="muted">More depth for developers: <code>DESIGN.md</code> (database design and retrieval features) and
+  <code>docs/architecture.html</code> in the repository, and the specifications in the separate specs repository.</p>
+{% endblock %}

@@ -1,0 +1,158 @@
+{# The user guide for people who ask questions. Shared by the console (/help/user-guide) and the API (/help),
+   so it uses plain HTML only and needs `chat_url`. #}
+<p class="lead">How to sign in to the chat page, ask good questions, check where an answer came from, and browse
+  the wiki. You don't need to know anything about how the platform works.</p>
+
+<nav class="toc" aria-label="On this page"><strong>On this page</strong>
+  <ol>
+    <li><a href="#sign-in">Sign in</a></li>
+    <li><a href="#ask">Ask a question</a></li>
+    <li><a href="#sources">Check the sources</a></li>
+    <li><a href="#badges">What the labels under an answer mean</a></li>
+    <li><a href="#conversations">Conversations and feedback</a></li>
+    <li><a href="#wiki">The wiki</a></li>
+    <li><a href="#tips">Tips for good questions</a></li>
+    <li><a href="#privacy">What you can see, and privacy</a></li>
+    <li><a href="#problems">If something goes wrong</a></li>
+  </ol>
+</nav>
+
+<h2 id="sign-in">1. Sign in</h2>
+<ol>
+  <li>Open <a href="{{ chat_url }}">the chat page</a>{% if chat_url.startswith("http") %} ({{ chat_url }}){% endif %}.</li>
+  <li>Enter the username and password your administrator gave you.</li>
+  <li>The first time, you signed in with a one-time password, so you are asked to choose your own: at least 10
+    characters, not containing your username, and not a common password.</li>
+</ol>
+<p>After five wrong passwords the account is locked for 15 minutes. If you forget your password, ask an
+  administrator to reset it. Use <strong>Sign out</strong> (top right) on shared computers; otherwise you stay signed in
+  for up to 12 hours.</p>
+
+<h2 id="ask">2. Ask a question</h2>
+<ol>
+  <li>Pick a <strong>knowledge base</strong> in the list at the top, for example "Handbook". It is a collection of
+    documents on one subject. The page remembers your last choice.</li>
+  <li>Type your question in the box at the bottom and press <strong>Ask</strong> (or Enter; Shift+Enter starts a new line).</li>
+  <li>The answer appears as it is written. Numbers like <strong>[1]</strong> and <strong>[2]</strong> mark the sources
+    each statement came from.</li>
+  <li>Ask a follow-up in the same conversation, such as "and for part-time staff?". The platform understands it
+    from what was said before.</li>
+</ol>
+<p>Answers come <em>only</em> from the documents in the knowledge base. If they don't cover your question, the answer
+  says so rather than guessing. That is deliberate: try other words, another knowledge base, or tell an
+  administrator which document is missing.</p>
+
+<h3 id="filters">Saved filters: ask only part of the documents</h3>
+<p>To get answers only from some documents, such as the board minutes, choose a <strong>filter</strong> in the list
+  next to the knowledge base.</p>
+<ol>
+  <li>Choose <strong>New filter…</strong>, tick the folders (subfolders are included) and/or tags, give it a name and
+    press <strong>Save</strong>. With tags, only documents that have one of them are searched.</li>
+  <li>The chosen filter applies to every question until you change it back to <strong>All documents</strong>. The
+    page remembers it for each knowledge base.</li>
+  <li>Each answer from a filter says <strong>Searched: &lt;filter name&gt;</strong>, so you know it came from only
+    part of the documents. If the filter has nothing you can read, the answer says so.</li>
+  <li><strong>Manage…</strong> lets you change or delete your filters.</li>
+</ol>
+<p>Your filters are yours alone: nobody else sees them, and a filter never shows a document you couldn't already
+  read. Wiki pages aren't searched while a filter is on.</p>
+
+<h2 id="sources">3. Check the sources</h2>
+<ul>
+  <li><strong>Click a number</strong> such as [1], or a file name in the list under the answer, to see the source:
+    the file, section, page and the quoted passage.</li>
+  <li><strong>Show in document</strong> opens the document beside the chat at the cited page, with the passage
+    highlighted. PDFs are shown as pages; other files as their text.</li>
+  <li><strong>Download</strong> gives you the original file.</li>
+  <li>For answers worked out from a spreadsheet (totals, counts, averages), open <strong>How this was
+    calculated</strong> to see which table was used and the exact query.</li>
+  <li>Some sources are pages from your organisation's website. Their names look like the page's address, such as
+    <code>example.org/events/harvest</code>, and they are refreshed from the site regularly, usually once a day.</li>
+</ul>
+<p>Language models can still make mistakes. For anything important, read the cited passage before you rely on it.</p>
+
+<h2 id="badges">4. What the labels under an answer mean</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Label</th><th>Meaning</th></tr></thead>
+  <tbody>
+    <tr><td>Model name</td><td>Which model wrote the answer.</td></tr>
+    <tr><td><strong>checked against sources</strong></td><td>Every sentence was found in the cited sources.</td></tr>
+    <tr><td><strong>check this answer</strong></td><td>Some sentences weren't found in the sources. They are listed under the answer; treat them with care. The check compares wording, so a correct sentence worded very differently from its source can occasionally be listed too: open the source to see.</td></tr>
+    <tr><td><strong>kept private</strong></td><td>A confidential source was used, so the answer was written on this computer only and never sent to an outside service.</td></tr>
+    <tr><td><strong>backup model used</strong></td><td>The usual model wasn't available, so another one answered. Quality may differ slightly.</td></tr>
+    <tr><td><strong>follow-up understood</strong></td><td>Your question was read together with the conversation. Hover to see what was actually searched for.</td></tr>
+    <tr><td><strong>some details were hidden</strong></td><td>Card, bank or ID numbers in the sources were masked.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="conversations">5. Conversations and feedback</h2>
+<ul>
+  <li>Your recent conversations are listed on the left. Click one to continue it; <strong>New conversation</strong>
+    starts fresh (best when you change subject).</li>
+  <li>Only you can see your conversations. Administrators see questions in aggregate (for example how often a topic
+    went unanswered), not who asked.</li>
+  <li>Rate answers with <strong>👍</strong> or <strong>👎</strong>. Ratings help administrators find wrong answers and
+    missing documents.</li>
+  <li>Old conversations are deleted automatically after a period your organisation sets.</li>
+</ul>
+<p>On a phone or narrow window, open the conversation list with the menu button at the top left.</p>
+
+<h2 id="wiki">6. The wiki</h2>
+<p>Some knowledge bases also have a wiki: readable pages about people, roles, committees, events and policies,
+  written from the documents. Switch from <strong>Chat</strong> to <strong>Wiki</strong> at the top of the left
+  panel, filter by title, and open a page. Each page lists the documents it was built from and links to related
+  pages. Pages marked <strong>being updated</strong> are being rebuilt after their documents changed.</p>
+<p>There is also a <strong>summary</strong> page for each document: open it in the Wiki view for a complete, cited
+  overview of a document, such as a set of minutes. Every wiki page is checked against its documents before it
+  appears, but it is still written by AI: check the cited sources for anything important.</p>
+<p>Answers in the chat prefer the documents themselves over wiki pages: when a wiki page matches your question,
+  the passages it was written from are searched too, and an answer cites at most one wiki page. So a question
+  about the bylaws is answered, and cited, from the bylaws.</p>
+
+<h2 id="tips">7. Tips for good questions</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Instead of</th><th>Try</th><th>Why</th></tr></thead>
+  <tbody>
+    <tr><td>leave?</td><td>How many days of annual leave do new staff get?</td><td>A full question finds better passages.</td></tr>
+    <tr><td>Tell me everything about the budget</td><td>What was the 2026 events budget, and who approved it?</td><td>Specific questions get specific, cited answers.</td></tr>
+    <tr><td>What does the policy say? (new conversation)</td><td>What does the travel policy say about taxis?</td><td>Name the document or topic when there is no earlier context.</td></tr>
+    <tr><td>Total donations?</td><td>What were total donations per month in 2026?</td><td>Spreadsheet questions work best with the measure, grouping and period.</td></tr>
+  </tbody>
+</table>
+</div>
+<ul>
+  <li>Use the words your documents use (titles, names, terms).</li>
+  <li>Ask one thing at a time, or list the parts clearly ("who chairs the committee and when does it meet?").</li>
+  <li>Start a new conversation when you change subject, so earlier questions don't steer the answer.</li>
+</ul>
+
+<h2 id="privacy">8. What you can see, and privacy</h2>
+<ul>
+  <li>You only get answers from documents you are allowed to read. Two people can ask the same question and get
+    different answers because they may read different documents. That is expected.</li>
+  <li>If you think you should see a document but don't, ask an administrator to check its permissions or your groups.</li>
+  <li>Confidential documents are only ever processed on this computer. Some knowledge bases keep everything on this
+    computer; their answers can be a little slower.</li>
+  <li>Answers and wiki pages never show pictures, and a link to another website appears as plain text with the
+    site's name in brackets. That stops a document from tricking the answer into sending information elsewhere.
+    Copy the address only if you trust it.</li>
+  <li>Don't paste passwords or other secrets into questions.</li>
+</ul>
+
+<h2 id="problems">9. If something goes wrong</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>What you see</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>"The documents don't cover this"</td><td>Rephrase with the documents' own words, try another knowledge base, or tell an administrator what is missing.</td></tr>
+    <tr><td>The knowledge base list is empty</td><td>You don't have access to any knowledge base yet. Ask an administrator.</td></tr>
+    <tr><td>"Rate limit" message</td><td>Too many questions in one minute. Wait a moment and ask again.</td></tr>
+    <tr><td>A source won't open</td><td>The document may have been deleted or its permissions changed since the answer was written.</td></tr>
+    <tr><td>Signed out unexpectedly</td><td>Your session ended (12 hours, a password change, or an administrator action). Sign in again.</td></tr>
+    <tr><td>An answer is wrong</td><td>Click 👎. Administrators review these and fix the documents or settings.</td></tr>
+  </tbody>
+</table>
+</div>

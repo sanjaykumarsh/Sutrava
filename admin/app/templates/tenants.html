@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Tenants{% endblock %}
+{% block content %}
+<h1>Tenants</h1>
+<p class="lead">Each tenant's data is kept apart by row-level security in the database. Tenant admins see only their own
+  tenant in this console. Platform admins (you) can switch between tenants and manage the platform.</p>
+{% if new_password %}
+<div class="flash ok" role="status">
+  <span>Created <strong>{{ new_password.username }}</strong>, the first admin of {{ new_password.tenant }}. One-time password:
+    <code>{{ new_password.password }}</code>. It is shown only now; they must change it when they first sign in.</span>
+</div>
+{% endif %}
+<table>
+  <thead><tr><th>Name</th><th>Slug</th><th>Admins</th><th>Knowledge bases</th><th>Documents</th><th>Cloud budget this month</th><th>Created</th></tr></thead>
+  <tbody>
+  {% for t in rows %}
+  <tr><td><strong>{{ t.name }}</strong>{% if t.id == tenant_id %} <span class="chip ok">selected</span>{% endif %}</td>
+    <td><code>{{ t.slug }}</code></td>
+    <td>{% for a in t.admins or [] %}<span class="chip">{{ a }}</span>{% else %}<span class="muted">none</span>{% endfor %}</td>
+    <td>{{ t.kbs }}</td><td>{{ t.documents }}</td>
+    <td>{% set b = t.budget %}
+      {% if b.budget is not none %}<span class="chip {{ 'bad' if b.over else ('warn' if b.percent >= 80 else 'ok') }}">${{ "%.2f"|format(b.spent) }} of ${{ "%.2f"|format(b.budget) }}</span>
+      {% else %}<span class="muted">${{ "%.2f"|format(b.spent) }}, no limit</span>{% endif %}
+      <details class="inline"><summary>Set</summary>
+        <form method="post" action="/tenants/{{ t.id }}/budget" class="row-actions">
+          <label style="margin:0">USD per month <input name="budget" inputmode="decimal" style="width:7rem"
+            value="{{ b.budget if b.budget is not none else '' }}" placeholder="no limit"></label>
+          <button class="small" type="submit">Save</button>
+        </form></details></td>
+    <td class="muted">{{ t.created_at.strftime("%Y-%m-%d") }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+<p class="muted">Documents are uploaded and synced files; generated wiki pages aren't counted.</p>
+<details>
+  <summary role="button" class="outline">New tenant</summary>
+  <form method="post" action="/tenants">
+    <fieldset class="inline-grid">
+      <label>Name <input name="name" required></label>
+      <label>Slug <input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,39}" placeholder="acme"></label>
+      <label>First tenant admin (username) <input name="admin_username" pattern="[a-z0-9._-]{2,40}" placeholder="optional"></label>
+    </fieldset>
+    <label><input type="checkbox" name="create_kb" checked> Create a default knowledge base with an upload source</label>
+    <button type="submit">Create tenant</button>
+  </form>
+</details>
+{% endblock %}

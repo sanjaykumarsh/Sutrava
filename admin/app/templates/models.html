@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Embedding models{% endblock %}
+{% block content %}
+<h1>Embedding models</h1>
+<p class="lead">Global registry. Each model gets its own vector index, so several models can coexist while you migrate between them.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Model</th><th>Dimensions</th><th>Distance</th><th>Index</th><th title="Vectors of current passages">Embeddings</th><th>Used by</th><th>Coverage</th><th title="Whether the model can be chosen for a knowledge base">Status</th><th></th></tr></thead>
+  <tbody>
+  {% for m in rows %}
+  <tr>
+    <td><strong>{{ m.name }}</strong> <span class="muted">{{ m.provider }} · {{ m.modality }}</span>{% if m.notes %}<div class="muted">{{ m.notes }}</div>{% endif %}</td>
+    <td>{{ m.dimensions }}{% if m.dimensions > 2000 %} <span class="chip">halfvec</span>{% endif %}</td>
+    <td>{{ m.distance }}</td>
+    <td>{% if m.index_created %}<span class="chip ok">HNSW ready</span>{% elif m.dimensions <= 4000 %}
+      <form method="post" action="/models/{{ m.id }}/index"><button class="small outline" type="submit">Create index</button></form>
+      {% else %}<span class="chip bad">too many dimensions</span>{% endif %}</td>
+    <td>{{ "{:,}".format(m.embeddings) }}{% if m.old_embeddings %}<div class="muted" title="Left from replaced or deleted passages; removed with them">+{{ "{:,}".format(m.old_embeddings) }} old</div>{% endif %}</td>
+    <td>{% for u in m.used_by %}<span class="chip {{ 'ok' if u.role == 'primary' else '' }}">{{ u.kb }} · {{ u.role }}</span>{% else %}<span class="muted">not used</span>{% endfor %}</td>
+    <td>{% if m.used_by %}
+      {% set by_design = 0 if m.local else m.missing_private %}
+      {% set waiting = (m.missing_private + m.missing_other) if m.local else m.missing_other %}
+      {% if waiting %}<span class="chip warn" title="Current passages with no vector from this model yet">{{ "{:,}".format(waiting) }} waiting for backfill</span>
+      {% else %}<span class="chip ok">complete</span>{% endif %}
+      {% if by_design %}<div class="muted" title="Confidential and restricted passages never go to a cloud model">{{ "{:,}".format(by_design) }} kept local-only by design</div>{% endif %}
+    {% else %}<span class="muted">–</span>{% endif %}</td>
+    <td><span class="chip {{ 'ok' if m.status == 'active' else '' }}">{{ "available" if m.status == "active" else m.status }}</span></td>
+    <td class="row-actions">{% if m.used_by %}<form method="post" action="/models/{{ m.id }}/backfill"><button class="small outline" type="submit" title="Embed this tenant's chunks that don't have a vector from this model yet">Backfill</button></form>{% endif %}
+      <form method="post" action="/models/{{ m.id }}/status">
+      <input type="hidden" name="status" value="{{ 'retired' if m.status == 'active' else 'active' }}">
+      <button class="small outline secondary" type="submit">{{ "Retire" if m.status == "active" else "Reactivate" }}</button></form></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<details>
+  <summary role="button" class="outline">Add a model</summary>
+  <form method="post" action="/models">
+    <fieldset class="inline-grid">
+      <label>Provider <input name="provider" required placeholder="voyage"></label>
+      <label>Model name <input name="name" required placeholder="voyage-3.5"></label>
+      <label>Dimensions <input name="dimensions" type="number" min="1" max="16000" required value="1024"></label>
+      <label>Distance <select name="distance"><option>cosine</option><option>l2</option><option value="ip">ip (inner product)</option></select></label>
+      <label>Modality <select name="modality"><option>text</option><option>image</option><option>multimodal</option></select></label>
+      <label>Notes <input name="notes"></label>
+    </fieldset>
+    <label><input type="checkbox" name="create_index" checked> Create its vector index now</label>
+    <button type="submit">Add model</button>
+  </form>
+</details>
+<p class="muted">Changing a knowledge base to a new model: add the model here, run embed jobs for it, compare with an evaluation run, then switch the knowledge base.</p>
+{% endblock %}

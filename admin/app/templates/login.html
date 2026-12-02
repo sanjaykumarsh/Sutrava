@@ -1,0 +1,28 @@
+{% from "_brand.html" import logo %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · Sutrava</title>
+  <link rel="icon" href="/static/dist/sutrava.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/dist/console.css">
+</head>
+<body>
+<main class="auth-page">
+  <div class="auth-card login">
+    <div class="auth-logo">{{ logo(44) }}</div>
+    <h1 class="text-xl font-semibold tracking-tight">Sign in to Sutrava</h1>
+    <p class="mt-1 mb-6 text-sm text-base-content/60">Use your admin account. Members use the chat page instead.</p>
+    {% if err %}<div class="flash bad" role="alert"><span>{{ err }}</span></div>{% endif %}
+    <form method="post" action="/login" class="flex flex-col gap-4">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label class="flex flex-col gap-1 text-sm font-medium">Username
+        <input name="username" class="input w-full" autocomplete="username" required autofocus></label>
+      <label class="flex flex-col gap-1 text-sm font-medium">Password
+        <input name="password" type="password" class="input w-full" autocomplete="current-password" required></label>
+      <button type="submit" class="btn btn-primary mt-2 w-full">Sign in</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

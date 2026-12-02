@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Backups{% endblock %}
+{% block content %}
+<div class="row-actions" style="justify-content: space-between">
+  <div>
+    <h1>Backups</h1>
+    <p class="lead">Every night at {{ at }} the backup service saves the whole database and copies new original files
+      into the backup folder on this PC (<code>BACKUP_DIR</code>). The newest {{ keep }} successful backups are kept.</p>
+  </div>
+  <form method="post" action="/backups/run"><button type="submit">Back up now</button></form>
+</div>
+
+{% if last and last.pending %}<div class="warn">A backup has been requested and will start shortly.</div>{% endif %}
+{% if not rows %}
+  <div class="flash bad">No backups yet. Is the backup service running? <code>docker compose up -d backup</code></div>
+{% elif last and last.stale %}
+  <div class="flash bad">The last backup is more than a day old. Check the backup service: <code>docker compose logs backup</code></div>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Backup</th><th>Result</th><th>Database</th><th>Files</th><th>Took</th><th>Why</th></tr></thead>
+  <tbody>
+  {% for b in rows %}
+  <tr>
+    <td><code>{{ b.name }}</code></td>
+    <td>{% if b.ok %}<span class="chip ok">OK</span>{% else %}<span class="chip bad">failed</span><div class="muted">{{ (b.error or "")[:200] }}</div>{% endif %}</td>
+    <td>{% if b.database %}{{ b.database.bytes|filesize }}<div class="muted">{{ "{:,}".format(b.database.counts.documents) }} docs · {{ "{:,}".format(b.database.counts.chunks) }} chunks · {{ "{:,}".format(b.database.counts.messages) }} messages</div>{% endif %}</td>
+    <td>{% if b.files %}{{ b.files.objects }} files, {{ b.files.bytes|filesize }}<div class="muted">{{ b.files.copied_now }} copied this time</div>{% endif %}</td>
+    <td>{{ b.seconds }} s</td>
+    <td class="muted">{{ b.reason }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Checking and restoring</h2>
+<p>Check that the newest backup really restores, without touching anything live (it restores into a scratch database and bucket, compares, then deletes them):</p>
+<pre class="chunk">docker compose exec backup python -m app.backup verify latest</pre>
+<p>Disaster recovery (replaces the live database). See <code>docs/RESTORE.md</code> for the full steps:</p>
+<pre class="chunk">docker compose exec backup python -m app.backup restore latest --yes</pre>
+<p class="muted">Also keep a copy of your <code>.env</code> file somewhere safe, such as a password manager. A restored system needs its passwords.</p>
+{% endblock %}

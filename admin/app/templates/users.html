@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<h1>Users {% if tenant_name %}<span class="chip">{{ tenant_name }}</span>{% endif %}</h1>
+<p class="lead">The people of the tenant <strong>{{ tenant_name }}</strong>. They sign in to the chat page (and admins to this
+  console) with their own username and password. Groups decide which documents they can see: a document whose
+  permissions include <code>group:hr</code> is visible to members of that group.
+  {% if is_platform_admin %}To manage another tenant's people, choose it with the tenant switcher at the top right.{% endif %}</p>
+
+{% if new_password %}
+<div class="flash ok" role="status">
+  <strong>{{ "Account created" if new_password.new else "Password reset" }} for {{ new_password.username }} in {{ tenant_name }}.</strong>
+  Give them this one-time password. It won't be shown again, and they must choose their own at first sign-in:
+  <pre class="chunk" style="user-select: all">{{ new_password.password }}</pre>
+</div>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th>User</th><th>Role</th><th>Groups</th><th>Status</th><th>Last sign-in</th><th></th></tr></thead>
+  <tbody>
+  {% for u in rows %}
+  <tr>
+    <td><strong>{{ u.username }}</strong>{% if u.username == me %} <span class="chip">you</span>{% endif %}
+      <div class="muted">{{ u.display_name or "" }}{% if u.email %} · {{ u.email }}{% endif %}</div></td>
+    <td>{% if u.is_platform_admin %}<span class="chip bad">platform admin</span>{% elif u.role == "admin" %}<span class="chip warn">tenant admin (console + chat)</span>{% else %}<span class="chip">member (chat)</span>{% endif %}</td>
+    <td>{% for g in u.groups %}<span class="chip">{{ g }}</span>{% else %}<span class="muted">none</span>{% endfor %}</td>
+    <td>{% if not u.is_active %}<span class="chip bad">disabled</span>{% elif u.locked %}<span class="chip bad">locked (wrong passwords)</span>{% elif u.must_change_password %}<span class="chip warn">must set password</span>{% else %}<span class="chip ok">active</span>{% endif %}</td>
+    <td class="muted">{{ u.last_login_at.strftime("%Y-%m-%d %H:%M") if u.last_login_at else "never" }}</td>
+    <td>
+      <details class="inline"><summary>Edit</summary>
+        <form method="post" action="/users/{{ u.id }}">
+          <label>Display name <input name="display_name" value="{{ u.display_name or '' }}"></label>
+          <label>Email <input name="email" type="email" value="{{ u.email or '' }}"></label>
+          <label>Role <select name="role">
+            <option value="member" {% if u.role == "member" %}selected{% endif %}>member (chat only)</option>
+            <option value="admin" {% if u.role == "admin" %}selected{% endif %}>tenant admin (console + chat)</option></select></label>
+          {% if is_platform_admin %}<label><input type="checkbox" name="is_platform_admin" {% if u.is_platform_admin %}checked{% endif %}> Platform admin (all tenants, tenants, models and backups; needs the admin role)</label>{% endif %}
+          <fieldset><legend>Groups</legend>
+            {% for g in groups %}<label><input type="checkbox" name="groups" value="{{ g.key }}" {% if g.key in u.groups %}checked{% endif %}> {{ g.name }} <code class="muted">{{ g.key }}</code></label>{% else %}<p class="muted">No groups yet.</p>{% endfor %}
+          </fieldset>
+          <label><input type="checkbox" name="is_active" {% if u.is_active %}checked{% endif %}> Account enabled</label>
+          <button class="small" type="submit">Save</button>
+        </form>
+        <div class="row-actions" style="margin-top:.5rem">
+          <form method="post" action="/users/{{ u.id }}/reset-password" onsubmit="return confirm('Reset {{ u.username }}\'s password? They will be signed out everywhere.')"><button class="small outline" type="submit">Reset password</button></form>
+          <form method="post" action="/users/{{ u.id }}/sign-out"><button class="small outline secondary" type="submit">Sign out everywhere</button></form>
+        </div>
+        {% if u.username != me %}
+        <details style="margin-top:.75rem">
+          <summary class="muted">Erase this person</summary>
+          <form method="post" action="/users/{{ u.id }}/erase" class="row-actions">
+            <span class="muted">Deletes their conversations, feedback, API keys and account. It can't be undone.</span>
+            <input name="confirm" placeholder="type {{ u.username }} to confirm" aria-label="Confirm username" style="width:16rem">
+            <button class="small secondary" type="submit">Erase</button>
+          </form>
+        </details>
+        {% endif %}
+      </details>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="muted">No users in this tenant.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div class="two-col">
+<details>
+  <summary role="button" class="outline">Add a user</summary>
+  <form method="post" action="/users">
+    <input type="hidden" name="tenant_id" value="{{ tenant_id }}">
+    {% if is_platform_admin %}
+    <label>Tenant
+      <select aria-describedby="tenant-help"
+              onchange="location = '/switch-tenant?back=/users&tenant_id=' + encodeURIComponent(this.value)">
+        {% for t in tenants %}<option value="{{ t.id }}" {% if t.id == tenant_id %}selected{% endif %}>{{ t.name }}</option>{% endfor %}
+      </select></label>
+    <small id="tenant-help" class="muted">The user is added to this tenant. Changing it switches the console to that
+      tenant, so the groups below are that tenant's groups.</small>
+    {% else %}
+    <p class="muted">The user is added to your tenant, <strong>{{ tenant_name }}</strong>.</p>
+    {% endif %}
+    <label>Username <input name="username" required pattern="[a-z0-9._\-]{2,40}" placeholder="priya"></label>
+    <label>Display name <input name="display_name" placeholder="Priya Sharma"></label>
+    <label>Email (optional) <input name="email" type="email"></label>
+    <label>Role <select name="role"><option value="member">member (chat only)</option><option value="admin">tenant admin (console + chat)</option></select></label>
+    <fieldset><legend>Groups</legend>
+      {% for g in groups %}<label><input type="checkbox" name="groups" value="{{ g.key }}"> {{ g.name }} <code class="muted">{{ g.key }}</code></label>{% else %}<p class="muted">No groups yet.</p>{% endfor %}
+    </fieldset>
+    <button type="submit">Create user</button>
+    <small class="muted">A one-time password is generated; the user picks their own at first sign-in.</small>
+  </form>
+</details>
+<section>
+  <h2>Groups</h2>
+  <p>{{ groups|length }} group(s) in this tenant. Create groups, add members and see where each is used on the
+    <a href="/groups">Groups</a> page.</p>
+</section>
+</div>
+{% endblock %}

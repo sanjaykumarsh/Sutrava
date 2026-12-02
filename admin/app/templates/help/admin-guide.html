@@ -1,0 +1,433 @@
+{% extends "help/_layout.html" %}
+{% set help_page = "admin-guide" %}
+{% block help_body %}
+<p class="lead">Day-to-day tasks for administrators: setting up knowledge bases, adding documents, managing people
+  and access, keeping answers good, and running the platform.</p>
+
+<nav class="toc" aria-label="On this page"><strong>On this page</strong>
+  <ol>
+    <li><a href="#start">First steps</a></li>
+    <li><a href="#kbs">Knowledge bases</a></li>
+    <li><a href="#documents">Adding and managing documents</a></li>
+    <li><a href="#people">People, groups and permissions</a> (and <a href="#admins">tenant admins and platform admins</a>)</li>
+    <li><a href="#keys">API keys</a></li>
+    <li><a href="#retrieval">Tuning retrieval</a></li>
+    <li><a href="#quality">Keeping answers good</a></li>
+    <li><a href="#security">Security review</a></li>
+    <li><a href="#operations">Operations</a></li>
+    <li><a href="#pages">Every console page</a></li>
+    <li><a href="#troubleshooting">Troubleshooting</a></li>
+  </ol>
+</nav>
+
+<h2 id="start">1. First steps</h2>
+<ol>
+  <li>Sign in with the first admin account (created from <code>ADMIN_USER</code> / <code>ADMIN_PASSWORD</code> in <code>.env</code>
+    on first start). It is a <strong>platform admin</strong>. Change its password under your name, top right.
+    If a platform admin created your tenant and gave you a one-time password, you are a <strong>tenant admin</strong>:
+    sign in, set your own password, and continue from the next step for your tenant.</li>
+  <li>Platform admins: to add an organisation, create it on <a href="/tenants">Tenants</a> with its first tenant admin
+    (see <a href="#admins">Tenant admins and platform admins</a>).</li>
+  <li>Check the <a href="/">Dashboard</a>: every service should be healthy.</li>
+  <li>Create the <strong>groups</strong> your organisation needs on <a href="/groups">Groups</a>, for example
+    <code>group:staff</code> and <code>group:finance</code>.</li>
+  <li>Create a <a href="/kbs">knowledge base</a>, or use the one that exists, and upload a few documents.</li>
+  <li>Watch them process on <a href="/jobs">Jobs</a>, then ask a question on the <a href="{{ API_URL }}/chat" target="_blank" rel="noopener">chat page</a>.</li>
+  <li>Create user accounts and put people in groups. Each person gets a one-time password to change at first sign-in.</li>
+</ol>
+<p class="note">There are two kinds of admin. A <strong>tenant admin</strong> manages one organisation (its tenant)
+  and sees its name at the top right. A <strong>platform admin</strong> also sees the <strong>Platform</strong>
+  section (tenants, embedding models, backups) and a tenant switcher at the top right to choose which tenant to
+  manage. Everything below applies to the selected tenant only.</p>
+
+<h2 id="kbs">2. Knowledge bases</h2>
+<p>A knowledge base is a collection of documents people ask about together. Make separate ones when subjects or
+  audiences differ (for example "Handbook" for everyone, "Board" for governors), because people pick one when asking.</p>
+<p>On a knowledge base's page under <a href="/kbs">Knowledge bases</a>:</p>
+<ul>
+  <li><strong>Upload documents</strong>: files, a whole folder (folder structure is kept) or .zip archives, with the
+    permissions, classification and tags to give them.</li>
+  <li><strong>Settings</strong>: the embedding models (primary and local fallback), the chunking strategy, how many
+    passages to retrieve, privacy and cache settings, and guardrail modes. Saving settings expires cached answers.
+    <br><strong>About these documents.</strong> Documents often name their organisation once and then say "the
+    Corporation". A passage such as "the Board shall have nine directors" then can't be found by a question that names
+    the organisation. Write a short About text instead of editing the documents, that only names the organisation, for example <em>"Example Society Inc.
+    (also called the Corporation or the Society)."</em> It is added to
+    every passage's keyword index (at the lowest weight), and the answer model reads it with the passages. The
+    reranker reads it only when the question names the organisation (a name from the About text other than an alias
+    such as "the Corporation"): for a question that asks for the name, it would make every passage look like the
+    answer. It goes to the same models as the passages, so keep confidential facts out of it; text that reads like
+    instructions to the AI is refused. Saving a new About text takes effect at once. It is not put into the passages'
+    vectors unless <code>"retrieval": {"about_in_vectors": true}</code>: on our tests that made every passage look
+    alike and found fewer of the right ones. With it on, changing the text re-embeds the whole knowledge base in the
+    background (no re-chunking); until that finishes, passages not yet re-embedded are found by keyword search only. At most 500
+    characters. <strong>Keep it to names.</strong> Put abbreviations and definitions in the glossary instead (with
+    plurals, such as "BOD" = "BODs", "board of directors"): the glossary widens keyword search and the reranker reads
+    the synonyms too. On our tests, an About text that also defined terms made the reranker score almost every passage
+    as relevant (0.93 to 0.99), so the right one fell out of the answer. If a question that names the organisation
+    still misses its passage, <code>"retrieval": {"rerank_candidates": 20}</code> lets the reranker read 20
+    passages instead of 15 (at most 50), about 0.3 seconds per extra passage. More is not always better: on our tests,
+    reading 40 lost a question that 20 found.
+    <br><strong>Long passages.</strong> The reranker reads the start and the end of a long passage (up to 4,000
+    characters), each with the document title, and keeps the better one, so a fact at the end of a long section
+    counts too.
+    With the <em>Parent-child</em> chunking strategy (on a document's page, then <em>Queue re-chunk</em>), search
+    uses small passages and the answer gets the whole section, cut around the passage that matched when the
+    section is long. Run your evaluation set after changing a document's strategy.
+    <br><strong>Available to AI tools over MCP.</strong> Off by default. When ticked, AI tools such as Claude Code,
+    Cursor and Claude Desktop can list, search and ask this knowledge base at <code>/mcp</code> with an API key that
+    has the <code>query</code> scope (see Help → API). They see only documents shared with everyone whose
+    classification cloud models may read (the setting below): never confidential or restricted, nothing if cloud
+    models may see nothing, and no knowledge graph or spreadsheet tables. Untick it to stop MCP at once.
+    <br><strong>Is indexing complete?</strong> The <em>Indexing</em> line on the knowledge base page says
+    <em>Complete</em> or <em>In progress</em>, how many passages have a vector from each model (a cloud model counts
+    only the passages it may read), how many jobs are waiting or failed, and when the last passage was indexed (UTC),
+    with a link to this knowledge base's jobs.</li>
+  <li><strong>Sources</strong>: where documents come from. Every knowledge base has an upload source; add a
+    <em>filesystem</em> source to keep a folder on this PC in sync.</li>
+  <li><strong>Knowledge graph and wiki</strong>: turn on extraction of people, roles and events and the wiki pages built
+    from them. It makes model calls per batch of passages, so it is off by default. The wiki also gets a
+    <strong>summary page for each document</strong> (up to 25 new or changed per build), a cited overview you open in the chat's Wiki
+    view. Summaries are left out of search and answers by default, because on our test questions they pushed the
+    passages with the exact answer aside; set <code>"summaries_in_answers": true</code> to let answers use them (at
+    most one summary per answer). Every page is <strong>checked sentence by sentence</strong> against its
+    sources; a clearly unsupported page (under 34% supported, at least 3 sentences checked) is held back from search
+    and the chat's Wiki view. The page's <strong>Wiki review</strong> section lists held pages (<em>Publish anyway</em>),
+    unsupported sentences, pages built from changed passages, pages nothing links to, and documents that seem to
+    disagree; mark each <em>Resolved</em> or <em>Ignore</em> (an ignored finding isn't raised again), or
+    <em>Run checks now</em>. Tenant admins and platform admins can review. Settings per knowledge base, in its
+    configuration: <code>"wiki": {"summaries": true, "max_summaries_per_run": 25, "min_support": 0.34,
+    "min_checked": 3, "hold_unsupported": true, "summaries_in_answers": false}</code>.
+    <br><strong>How search uses the graph.</strong> It finds up to 3 entities the question is about. It looks first by
+    name, then <strong>by meaning</strong>, so "who looks after the money?" can find the Finance Committee. Each entity's
+    name and description are turned into a vector by this PC's local model only; nothing is sent to a cloud service.
+    Search adds the passages that mention those entities and the passages behind their relationships. It also adds a few
+    passages <strong>two steps away</strong>: "who chairs the committee that runs the Harvest Dinner?" reaches the dinner,
+    then the committee, then its chair. Everyone only gets what their permissions allow. Settings:
+    <code>"graph": {"match_by_meaning": true, "meaning_similarity": 0.55, "second_hop_passages": 6}</code>. Optionally,
+    <code>"retrieval": {"graph_rerank_slots": 4}</code> makes the reranker always read that many graph passages that
+    search ranked low; it is off by default because on our test questions it pushed better passages down and added
+    about 2 seconds. Entity vectors are made
+    after each extraction and wiki build.</li>
+  <li><strong>Documents</strong>: every document with its status, permissions and classification; change labels for
+    several at once.</li>
+</ul>
+
+<h2 id="documents">3. Adding and managing documents</h2>
+<h3>Four ways in</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Way</th><th>Best for</th><th>How</th></tr></thead>
+  <tbody>
+    <tr><td>Console upload</td><td>Occasional files and folders</td><td>Knowledge base page → Upload documents</td></tr>
+    <tr><td>Folder sync</td><td>A folder that keeps changing (also a OneDrive folder)</td>
+        <td>Put it under <code>data/inbox</code> (or set <code>INBOX_DIR</code> in <code>.env</code>), add a <em>filesystem</em> source with
+          <code>{"path": "policies", "interval_minutes": 60}</code>, then <strong>Sync now</strong> or set sync mode to <em>scheduled</em>.
+          New and changed files are added, deleted files are removed.</td></tr>
+    <tr><td>Website</td><td>Your organisation's public website</td>
+        <td>Add a <em>web</em> source with <code>{"start_url": "https://example.org/"}</code>, then <strong>Sync now</strong>; under
+          <em>Settings</em> set it to <em>scheduled</em> to stay current. See <a href="#websites">Website sources</a>.</td></tr>
+    <tr><td>API</td><td>Other programs</td><td>An API key with the <em>add documents</em> scope; see <a href="/help/api">API</a>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3 id="websites">Website sources</h3>
+<p>A <em>web</em> source reads one public website into the knowledge base and keeps it current.</p>
+<ul>
+  <li><strong>What it reads.</strong> It starts at <code>start_url</code> and follows links on that site only (with or without
+    <code>www.</code>; other subdomains and other sites are left out). It also uses the site's sitemap (and a sitemap index, one level down) and obeys its
+    <code>robots.txt</code>, including a <code>Crawl-delay</code> of up to 30 seconds. Another port on the same host counts
+    as another site. It reads web pages, keeping only their main text (no menus, headers or footers), plus PDF,
+    Word, PowerPoint and Excel files linked on the same site. Addresses with <code>?</code>, images, video and pages with
+    almost no text are skipped. Pages built only by JavaScript, and pages behind a login, can't be read.</li>
+  <li><strong>Settings</strong> (JSON): <code>start_url</code>; <code>max_pages</code> (default 200, at most 2,000);
+    <code>interval_minutes</code> for a scheduled source (default 1,440: once a day); <code>delay_seconds</code> between
+    requests (default 1); <code>classification</code> (default internal). Permissions come from the source's default
+    permissions. Change them later under <em>Settings</em> on the source.</li>
+  <li><strong>Documents.</strong> Each page becomes a document named by its address, such as
+    <code>example.org/events/harvest.md</code>, so saved filters can pick parts of the site. A page that redirects is named by
+    the address it lands on. A page whose title is just the site's name is titled by its first heading. The document page links to the
+    web page.</li>
+  <li><strong>Keeping it current.</strong> Each sync adds new pages and re-indexes changed ones. A page that answers
+    &ldquo;not found&rdquo; is removed. A page that's simply no longer linked is removed only after a complete sync. If the
+    site failed partway, the page limit was reached or <code>robots.txt</code> couldn't be read, nothing is removed,
+    and the source shows why.</li>
+  <li><strong>Safety.</strong> The server only ever fetches public internet addresses. A link or redirect to this
+    PC, its Docker services, a private network or a cloud metadata address is refused. International domain names are
+    compared in their ASCII form. Pages are requested uncompressed; a compressed reply is unpacked within the size limit. Each page is limited in size
+    and time, and its text is scanned by the injection guard like any upload.</li>
+</ul>
+
+<h3>What happens next</h3>
+<p>Each file goes through parse → chunk → embed (see <a href="/help/architecture#ingestion">Architecture</a>). Status moves
+  from <em>pending</em> to <em>processing</em> to <em>active</em>, when it is used in answers. A document that
+  <em>failed</em> shows why on its page (for example an old .doc file: save it as .docx and upload again).</p>
+
+<h3>Permissions and classification</h3>
+<ul>
+  <li><strong>Permissions (ACL)</strong> list who may read a document: <code>public</code> (everyone in the tenant),
+    <code>group:finance</code>, <code>user:dana</code>. Blank uses the source's default.</li>
+  <li><strong>Classification</strong>: <code>public</code>, <code>internal</code> (default), <code>confidential</code>,
+    <code>restricted</code>. Confidential and restricted documents are only embedded and answered by local models.
+    Raising a classification removes any cloud vectors it already had.
+    When a question finds both kinds, the local model writes the answer if a confidential passage is clearly what the
+    question is about, or if it is the only source that mentions a name in the question (for example a person listed
+    only in a confidential member list). Otherwise the confidential passages are left out and a cloud model answers
+    from the rest. Tip: naming the document in the question, with two words of its title ("… in the member list"), keeps it in.</li>
+  <li>Change both on a document's page, or for many documents at once on the knowledge base page.</li>
+</ul>
+<p>Ways to give a person or group access:</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Option</th><th>Where</th><th>Covers</th></tr></thead>
+  <tbody>
+    <tr><td>One document</td><td>The document's page → <em>Permissions</em></td><td>That document</td></tr>
+    <tr><td>Many documents or a folder</td><td>Knowledge base page → <em>Documents</em> → <strong>Change permissions…</strong>:
+      tick documents, or choose a folder (sub-folders included), then <em>add</em>, <em>remove</em> or <em>replace</em> keys</td>
+      <td>The ticked documents or everything in the folder. Removing never leaves a document readable by nobody.</td></tr>
+    <tr><td>When uploading</td><td>Knowledge base page → upload → <em>Permissions</em></td><td>Every file in that upload, folder or .zip</td></tr>
+    <tr><td>A source's default</td><td>Knowledge base page → <em>Sources</em> → <strong>Edit</strong> under <em>Default permissions</em>;
+      tick <em>Also set them on this source's existing documents</em> to apply them now</td>
+      <td>Every document the source brings in later (for example a synced folder), and optionally its existing ones</td></tr>
+    <tr><td>Who is in a group</td><td><a href="/groups">Groups</a></td><td>Everyone whose access comes through that group</td></tr>
+    <tr><td>A program</td><td>API <code>POST /v1/documents</code> with <code>acl</code></td><td>What that program uploads</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Giving access to a <strong>group</strong> and managing who is in it is usually easier than naming people
+  on documents. A key that doesn't exist yet (a typo, or a group not created yet) gives nobody access; the console
+  warns you. Passages, wiki pages and spreadsheet tables always follow their document, cached answers are cleared,
+  and a re-sync or new version keeps the permissions you set.</p>
+
+<h3>Updating, reprocessing, deleting</h3>
+<ul>
+  <li><strong>Update</strong>: upload the changed file to the same path. It becomes a new version; identical content is skipped.</li>
+  <li><strong>Reprocess</strong> (document page) parses, chunks and embeds again, for example after changing the chunking strategy.</li>
+  <li><strong>Delete</strong> takes a document out of answers at once. Its stored file is removed later by the retention
+    rules. Documents under a legal hold can't be deleted.</li>
+</ul>
+
+<h2 id="people">4. People, groups and permissions</h2>
+<ul>
+  <li><strong>Users</strong> page: create people in your tenant with a role, <em>tenant admin</em> (console and chat,
+    this tenant only) or <em>member</em> (chat only), and choose their groups. They get a one-time password.
+    Platform admins are marked <em>platform admin</em>; only another platform admin can change their accounts.
+    The page shows which tenant you are working in. A new user always joins that tenant: a tenant admin can only
+    add to their own, and a platform admin picks the tenant in the <strong>Tenant</strong> field of <em>Add a user</em>
+    (or with the switcher at the top right), which also shows that tenant's groups.</li>
+  <li><strong>Groups</strong> decide what people can read: a document whose permissions include <code>group:finance</code>
+    is visible to members of that group. Manage them on the <a href="/groups">Groups</a> page: create a group, rename it
+    (its key never changes), add or remove people, programs and other groups (a group inside another gives its
+    members both groups' access; loops are refused), see which documents, sources, spreadsheet tables and wiki
+    pages use it, and delete it once no permissions use it. Changes apply from each member's next question.</li>
+  <li>You can reset a password, disable an account, or <strong>sign someone out everywhere</strong>. Changing a password,
+    role or disabling an account ends that person's sessions.</li>
+  <li>Passwords: at least 10 characters, no username, no common passwords. Five failures lock an account for 15 minutes.</li>
+</ul>
+<p class="note">To check what someone can see, ask the same question in an evaluation set with "asked as" set to their
+  user, or create a test key acting as them and call <code>GET /v1/me</code>.</p>
+
+<h3 id="admins">Tenant admins and platform admins</h3>
+<p>Every account belongs to one tenant. An account with the <em>admin</em> role is a <strong>tenant admin</strong>:
+  it manages only its own tenant. A platform admin can also tick <strong>Platform admin</strong> on an account,
+  which lets it manage every tenant and the platform itself. The first admin (from <code>.env</code>), and any
+  admin that existed before tenant admins were introduced, is a platform admin.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>What</th><th>Member</th><th>Tenant admin</th><th>Platform admin</th></tr></thead>
+  <tbody>
+    <tr><td>Chat page, own conversations</td><td>yes</td><td>yes</td><td>yes</td></tr>
+    <tr><td>Console: knowledge bases, documents, chunking, search, prompts, evaluations, unanswered questions,
+      security, jobs, cache, data retention, audit, usage</td><td>no</td><td>own tenant</td><td>any tenant (switcher)</td></tr>
+    <tr><td>Users, groups, API keys</td><td>no</td><td>own tenant</td><td>any tenant</td></tr>
+    <tr><td>Make someone a platform admin; change or erase a platform admin's account</td><td>no</td><td>no</td><td>yes</td></tr>
+    <tr><td>Platform-wide chunking strategies and prompts</td><td>no</td><td>use, not change</td><td>use and change</td></tr>
+    <tr><td>Model prices on the Usage page</td><td>no</td><td>see</td><td>see and set</td></tr>
+    <tr><td>Tenants (create, with a first tenant admin)</td><td>no</td><td>no</td><td>yes</td></tr>
+    <tr><td>Embedding models, Backups</td><td>no</td><td>no</td><td>yes</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">A tenant admin's console requests run under a database role that row-level security limits to
+  their tenant, so another tenant's data can't be reached even with its ids in the address. Every tenant keeps at
+  least one active admin, and the platform keeps at least one platform admin.</p>
+<p>To onboard an organisation: on <a href="/tenants">Tenants</a> (platform admins), create the tenant and type a
+  username for its first admin. The one-time password is shown once; that person signs in to this console, sets
+  a password and from then on manages their own users, groups and documents.</p>
+
+<h2 id="keys">5. API keys</h2>
+<p><a href="/api-keys">API keys</a> are for programs, not people. Each key acts as one principal (for example
+  <code>service:hr-sync</code>), so it sees exactly what that principal may see. Give a key the <em>ask questions</em>
+  scope, the <em>add &amp; delete documents</em> scope, or both. The key is shown once; only a hash is stored. Revoke
+  a key that is no longer used or may have leaked.</p>
+
+<h2 id="retrieval">6. Tuning retrieval</h2>
+<ul>
+  <li><a href="/strategies">Chunking</a>: strategies decide how documents are split. <em>Automatic</em> chooses per
+    document and records why. Clone a strategy to tune it; the page shows which documents are out of date.</li>
+  <li><a href="/preview">Preview</a>: compare two strategies on one document side by side before switching.</li>
+  <li><a href="/search">Search</a>: run a query and see each passage's vector, keyword and rerank rank, to understand why
+    a passage was or wasn't found.</li>
+  <li><a href="/prompts">Prompts</a>: edit the answer and rewrite prompts (synced with Langfuse when connected).</li>
+  <li><a href="/models">Embedding models</a> (platform admins): see which models each knowledge base uses and their coverage, and backfill
+    missing cloud vectors.</li>
+  <li><a href="/datasets">Spreadsheet tables</a>: see spreadsheets loaded as query tables, their columns and permissions.</li>
+</ul>
+<p>After any change that affects answers, run an evaluation set (below) to compare before and after.</p>
+
+<h2 id="quality">7. Keeping answers good</h2>
+<ul>
+  <li><a href="/evals">Evaluations</a>: sets of questions with expected files, facts that must (or must not) appear,
+    expected refusals and privacy mode. Runs show pass rate, retrieval hit rate and speed, and mark cases that
+    regressed or were fixed since the previous run. Drafted cases from 👎 feedback appear for review.</li>
+  <li><a href="/gaps">Unanswered questions</a>: questions the documents didn't answer, grouped, with the closest document
+    found. Add the missing document, then resolve the group. Askers are never shown.</li>
+  <li><a href="/usage">Usage</a>: activity, quality, speed, models, estimated cost and use per group over 7, 30 or 90 days.</li>
+  <li>Each answer is checked against its sources; answers with unsupported sentences are labelled for the reader.</li>
+</ul>
+
+<h2 id="security">8. Security review</h2>
+<p>The <a href="/security">Security</a> page shows the guard service's status and its review queue:</p>
+<ul>
+  <li><strong>Quarantined</strong> passages scored as likely prompt injection. They are kept out of search until you
+    approve them.</li>
+  <li><strong>Flagged</strong> passages are borderline: they stay searchable but deserve a look.</li>
+  <li><strong>Flagged questions</strong> looked like attempts to manipulate the model.</li>
+</ul>
+<p>Approve, keep or quarantine each one. Decisions are audited as metadata only.</p>
+<p>Above the review queue, the page also reports, for the tenant you're working in:</p>
+<ul>
+  <li><strong>OWASP Top 10 for LLM applications</strong>: one card per risk with its current state. Green: handled.
+    Amber: worth a look. Red: act on it. Grey: information. For example, LLM02 turns red when a confidential
+    document is readable by everyone; LLM03's model-version check is shown to platform admins.</li>
+  <li><strong>Permission warnings</strong>: confidential or restricted documents whose permissions include
+    <code>public</code>; permission keys that match no group, person or program (often typos); groups with no
+    members; people in no group.</li>
+  <li><strong>Privacy routing by knowledge base</strong>: what each knowledge base may send to cloud models, its
+    documents by classification, and in the last 30 days how many answers were made locally or in the cloud,
+    confidential sources withheld from cloud answers, answers masked by DLP, and answers moved local by the budget.</li>
+</ul>
+<p class="note">These reports show metadata only (titles, keys, counts), never passage or answer text. Tenant admins
+  and platform admins both see them for one tenant at a time.</p>
+
+<h3 id="owasp">Protections against LLM risks (OWASP Top 10 for LLM applications)</h3>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Setting or check</th><th>Where</th><th>Who</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Cloud models may see</strong>: public and internal (default), public only, or nothing</td>
+      <td>Knowledge base page → settings</td><td>Tenant admin, platform admin</td></tr>
+    <tr><td><strong>Available to AI tools over MCP</strong>: off by default; MCP sees only public-access documents cloud models may read</td>
+      <td>Knowledge base page → settings</td><td>Tenant admin, platform admin</td></tr>
+    <tr><td><strong>Monthly cloud budget</strong> per tenant; above it, answers use local models</td>
+      <td><a href="/tenants">Tenants</a> → <em>Set</em> (status shown on <a href="/usage#cost">Usage</a>)</td><td>Platform admin sets; tenant admins see</td></tr>
+    <tr><td><strong>Local model versions</strong>: each local model against its pinned version</td>
+      <td><a href="/">Dashboard</a></td><td>Platform admin</td></tr>
+    <tr><td><strong>Flagged passages</strong>: approve to let them into wiki pages again</td>
+      <td><a href="/security">Security</a></td><td>Tenant admin, platform admin</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="note">Built in, nothing to set: answers and wiki pages never show images or follow links to other sites,
+  pages may only load from this site (Content-Security-Policy), all scripts are bundled in the image, and OpenRouter
+  is asked not to store or train on prompts. For Gemini, use a paid API key: Google's free tier may use prompts to
+  improve its products.</p>
+
+<h3 id="gateway">API gateway (platform admins)</h3>
+<p>The chat page, the API and the API docs at <code>localhost:5530</code> go through an <strong>Apache APISIX</strong>
+  gateway. It adds limits per address: 20 requests a second with short bursts, and 10 sign-in attempts a minute
+  (over either, people see "Too many requests" and wait). The app's own checks (sign-in, keys, permissions, its
+  per-user limit) still apply behind it. The gateway is configured in two files, not in this console:</p>
+<ul>
+  <li><code>gateway/apisix.yaml</code>: routes and limits. Edit and save; APISIX reloads it within seconds.</li>
+  <li><code>gateway/config.yaml</code>: the gateway itself (upload size, log format). Restart it after a change:
+    <code>docker compose restart gateway</code>.</li>
+</ul>
+<p class="note">On this PC alone the gateway mainly adds limits. Before opening the platform to other computers, read
+  the next section.</p>
+
+<h3 id="network">Other computers (platform admins)</h3>
+<p>Out of the box every port listens on <code>127.0.0.1</code>, so only this computer can open the console, the chat
+  page or the API. Four settings in <code>.env</code> change that; restart with <code>docker compose up -d</code>
+  after editing them.</p>
+<table>
+  <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+  <tbody>
+    <tr><td><code>API_BIND_ADDRESS</code></td><td>Where the chat page and API listen. <code>0.0.0.0</code> = every network this computer is on; or one address of this computer. Default <code>127.0.0.1</code>.</td></tr>
+    <tr><td><code>PUBLIC_API_URL</code></td><td>The address people type, e.g. <code>https://rag.example.org</code> or <code>http://192.168.1.20:5530</code>. The console's links and the help pages use it, and the MCP endpoint accepts it.</td></tr>
+    <tr><td><code>CONSOLE_BIND_ADDRESS</code></td><td>Where this console listens. Keep <code>127.0.0.1</code> unless admins must work from other computers; then prefer a VPN. The sidebar footer shows which it is.</td></tr>
+    <tr><td><code>TRUSTED_PROXY</code></td><td>The address (or range) of a reverse proxy in front of the gateway. Only it may name the real client in <code>X-Forwarded-For</code>; without it every user would share the proxy's rate limit.</td></tr>
+    <tr><td><code>COOKIE_SECURE</code></td><td><code>true</code> once people reach the chat page over https: the sign-in cookie is then never sent over plain http.</td></tr>
+  </tbody>
+</table>
+<p class="note">Put HTTPS in front (a reverse proxy such as Caddy, nginx or Traefik) before publishing on any network
+  you don't fully trust: passwords and answers would otherwise travel unencrypted. PostgreSQL, Redis, MinIO, Ollama
+  and the API itself are never published by these settings; keep it that way.</p>
+
+<h2 id="operations">9. Operations</h2>
+<ul>
+  <li><a href="/jobs">Jobs</a>: the processing queue. Retry failed jobs or cancel stuck ones. Each job shows when it finished (times are UTC); open it from a knowledge base's <em>Indexing</em> line to see only that knowledge base's jobs.</li>
+  <li><a href="/cache">Cache</a>: cached answers; clear it after bulk changes if needed.</li>
+  <li><a href="/backups">Backups</a> (platform admins): nightly database dump and file copy into <code>backups/</code>; <strong>Back up now</strong>
+    before big changes. Restoring is described in <code>docs/RESTORE.md</code>.</li>
+  <li><a href="/retention">Data retention</a>: how long conversations, traces and old files are kept, legal holds that
+    block deletion, and documents about to expire.</li>
+  <li><a href="/audit">Audit</a>: who changed what, and when.</li>
+  <li><a href="/tenants">Tenants</a> (platform admins): separate organisations, fully isolated from each other.</li>
+</ul>
+<p>From a terminal in the project folder: <code>docker compose ps</code> shows the services, <code>docker compose logs -f worker</code>
+  follows processing, and <code>docker compose up -d --build</code> applies an update. The install script does all of
+  it in one command and waits until everything is ready: <code>powershell -ExecutionPolicy Bypass -File .\install.ps1</code>
+  on Windows or <code>./install.sh</code> on Linux and macOS (add <code>-Gpu</code> / <code>--gpu</code> for an NVIDIA GPU).</p>
+
+<h2 id="pages">10. Every console page</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Section</th><th>Page</th><th>Use it to</th></tr></thead>
+  <tbody>
+    <tr><td rowspan="2">Overview</td><td><a href="/">Dashboard</a></td><td>Check health, counts, recent regressions and unanswered questions; see the last 7 days of questions (how many, who asked, answered share, feedback, answer time, local share, busiest knowledge bases), with charts of questions per day, ingestion jobs and documents by status</td></tr>
+    <tr><td><a href="/usage">Usage</a></td><td>See activity, quality, cost and use per group</td></tr>
+    <tr><td colspan="3" class="muted">Charts on both pages are 3D: drag a chart to turn it, hover over (or tap) a bar for its value. Each chart has a title with its key figures (total, busiest day, latest), values above the bars and dates or statuses on the floor. Daily charts have one colour per measure; status charts colour each status (succeeded green, running amber, failed red, queued blue, cancelled grey) and list them in a legend. Tenant admins and platform admins see the same charts. With “reduce motion” turned on in the operating system, or a browser without WebGL, they stay flat.</td></tr>
+    <tr><td rowspan="4">Content</td><td><a href="/kbs">Knowledge bases</a></td><td>Create and configure knowledge bases, upload, add sources; <strong>Add the sample knowledge base</strong> adds made-up documents of a fictional company with example questions, to try things out (tenant admins and platform admins)</td></tr>
+    <tr><td><a href="/strategies">Chunking</a></td><td>Create and tune chunking strategies</td></tr>
+    <tr><td><a href="/preview">Preview</a></td><td>Compare two strategies on a document</td></tr>
+    <tr><td><a href="/datasets">Spreadsheet tables</a></td><td>See spreadsheets loaded as query tables</td></tr>
+    <tr><td rowspan="2">Retrieval</td><td><a href="/search">Search</a></td><td>Test retrieval and see rankings</td></tr>
+    <tr><td><a href="/prompts">Prompts</a></td><td>Edit prompts</td></tr>
+    <tr><td rowspan="3">Quality</td><td><a href="/evals">Evaluations</a></td><td>Measure answer quality</td></tr>
+    <tr><td><a href="/gaps">Unanswered questions</a></td><td>Find missing content</td></tr>
+    <tr><td><a href="/security">Security</a></td><td>Review guardrail findings</td></tr>
+    <tr><td rowspan="4">Operations</td><td><a href="/jobs">Jobs</a></td><td>Watch, retry and cancel processing</td></tr>
+    <tr><td><a href="/cache">Cache</a></td><td>See and clear cached answers</td></tr>
+    <tr><td><a href="/retention">Data retention</a></td><td>Retention rules and legal holds</td></tr>
+    <tr><td><a href="/audit">Audit</a></td><td>Read the audit log</td></tr>
+    <tr><td rowspan="4">Tenant administration</td><td><a href="/users">Users</a></td><td>Accounts, roles and passwords</td></tr>
+    <tr><td><a href="/groups">Groups</a></td><td>Groups, members and where each group is used</td></tr>
+    <tr><td><a href="/api-keys">API keys</a></td><td>Keys for programs</td></tr>
+    <tr><td><a href="{{ API_URL }}/docs" target="_blank" rel="noopener">API docs</a></td><td>Try the API in Swagger UI</td></tr>
+    <tr><td rowspan="3">Platform<br><span class="muted">platform admins only</span></td><td><a href="/tenants">Tenants</a></td><td>Organisations</td></tr>
+    <tr><td><a href="/models">Embedding models</a></td><td>See model use and coverage, backfill</td></tr>
+    <tr><td><a href="/backups">Backups</a></td><td>List and start backups</td></tr>
+    <tr><td>Help</td><td><a href="/help">Help</a></td><td>These pages</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="troubleshooting">11. Troubleshooting</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Problem</th><th>Likely cause and fix</th></tr></thead>
+  <tbody>
+    <tr><td>Documents stay <em>pending</em></td><td>The worker isn't running. Check <code>docker compose ps</code> and the <a href="/jobs">Jobs</a> page; start it with <code>docker compose start worker</code>.</td></tr>
+    <tr><td>A document <em>failed</em></td><td>Open it: the parse error says why. Unsupported formats (.doc, .ppt, .rtf, OpenDocument) need converting to .docx/.pptx/.xlsx or PDF.</td></tr>
+    <tr><td>Someone can't see a document</td><td>Compare the document's permissions with the person's groups on <a href="/users">Users</a>. Confidential documents are still visible to permitted people; they are just answered locally.</td></tr>
+    <tr><td>Answers cite the wrong passages</td><td>Use <a href="/search">Search</a> to see the ranking, try another chunking strategy in <a href="/preview">Preview</a>, then run an evaluation.</td></tr>
+    <tr><td>"backup model used" on many answers</td><td>The cloud model is failing or its key is missing; check the API key in <code>.env</code> and the service logs.</td></tr>
+    <tr><td>Answers are slow</td><td>Local models run on CPU. Confidential questions and backup answers are slower; the reranker adds a few seconds.</td></tr>
+    <tr><td>Old answers after updating a document</td><td>Cached answers expire when documents or settings change; clear the <a href="/cache">Cache</a> if needed.</td></tr>
+    <tr><td>A service won't start after an update</td><td><code>docker compose logs migrate</code> shows a failed database migration; the other services wait for it.</td></tr>
+  </tbody>
+</table>
+</div>
+{% endblock %}

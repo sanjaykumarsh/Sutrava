@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Cache{% endblock %}
+{% block content %}
+<h1>Cache (Redis)</h1>
+<p class="lead">Redis holds answer caches, configuration version counters and job notifications. It is never the source of truth, so it is safe to flush.</p>
+{% if info.ok %}
+<div class="grid-cards">
+  <div class="kpi"><span class="n">{{ info.version }}</span><span class="l">Redis version</span></div>
+  <div class="kpi"><span class="n">{{ info.used_memory }}</span><span class="l">Memory used (max {{ info.maxmemory }})</span></div>
+  <div class="kpi"><span class="n">{{ info["keys"] }}</span><span class="l">Keys</span></div>
+  <div class="kpi"><span class="n">{{ info.hits }} / {{ info.misses }}</span><span class="l">Hits / misses</span></div>
+  <div class="kpi"><span class="n">{{ info.clients }}</span><span class="l">Connected clients</span></div>
+  <div class="kpi"><span class="n">{{ info.policy }}</span><span class="l">Eviction policy</span></div>
+</div>
+{% else %}<div class="flash bad">Redis is unavailable: {{ info.error }}</div>{% endif %}
+
+<h2>Answer cache for this tenant</h2>
+<p>PostgreSQL <code>query_cache</code>: {{ pg_cache.n }} entr{{ 'y' if pg_cache.n == 1 else 'ies' }} ({{ pg_cache.expired }} expired).</p>
+<form method="post" action="/cache/flush" onsubmit="return confirm('Flush cached answers for this tenant?')">
+  <button type="submit" class="outline">Flush cached answers and bump config versions</button>
+</form>
+
+<h2>Keys (<code>rag:*</code>)</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Key</th><th>Type</th><th>TTL</th></tr></thead>
+  <tbody>
+  {% for k in keys %}<tr><td><code>{{ k.key }}</code></td><td>{{ k.type }}</td><td>{{ "none" if k.ttl == -1 else k.ttl ~ " s" }}</td></tr>
+  {% else %}<tr><td colspan="3" class="muted">No keys yet. Config versions appear after you save a knowledge base.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

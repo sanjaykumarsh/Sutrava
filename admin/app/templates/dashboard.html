@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<p class="lead">Overview of the selected tenant and the platform services.</p>
+{% if not counts.kbs %}
+<form method="post" action="/kbs/sample" class="flash ok sample-kb">
+  <span>No knowledge bases yet. Try Sutrava with made-up documents and example questions:</span>
+  <button type="submit">Add the sample knowledge base</button>
+</form>
+{% endif %}
+
+<h2>Services</h2>
+<div class="grid-cards">
+  {% for name, ok in health.items() %}
+  <div class="kpi"><span class="n">{% if ok %}<span class="chip ok">Healthy</span>{% else %}<span class="chip bad">Down</span>{% endif %}</span>
+    <span class="l">{{ name }}</span></div>
+  {% endfor %}
+</div>
+
+{% from "_charts.html" import bars, cat_bars %}
+{% set qs = questions %}
+<h2 id="questions">Questions <span class="muted" style="font-weight:400;font-size:.85rem">last 7 days</span></h2>
+<div class="grid-cards">
+  <div class="kpi"><span class="n">{{ qs.questions }}</span><span class="l">questions ({{ qs.today }} today)</span></div>
+  <div class="kpi"><span class="n">{{ qs.people }}</span><span class="l">people asking</span></div>
+  <div class="kpi"><span class="n">{{ "%.0f"|format(qs.answered_share * 100) ~ "%" if qs.answered_share is not none else "–" }}</span><span class="l">answered from the documents</span></div>
+  <div class="kpi"><span class="n"><a href="/gaps?days=7">{{ qs.unanswered }}</a></span><span class="l">unanswered{% if qs.blocked %} · {{ qs.blocked }} blocked{% endif %}</span></div>
+  <div class="kpi"><span class="n">{{ qs.thumbs_up }} 👍 · {{ qs.thumbs_down }} 👎</span><span class="l">feedback</span></div>
+  <div class="kpi"><span class="n">{% if qs.p50_ms is none %}–{% elif qs.p50_ms >= 1000 %}{{ "%.1f"|format(qs.p50_ms / 1000) }} s{% else %}{{ qs.p50_ms }} ms{% endif %}</span><span class="l">median answer time</span></div>
+  <div class="kpi"><span class="n">{{ "%.0f"|format(qs.local_share * 100) ~ "%" if qs.local_share is not none else "–" }}</span><span class="l">answered by local models</span></div>
+  <div class="kpi"><span class="n">{{ qs.cached }}</span><span class="l">served from the cache</span></div>
+</div>
+{% if qs.daily and qs.daily|map(attribute="questions")|sum %}
+<div class="two-col">
+  <article>{{ bars(qs.daily, "questions", "Questions") }}</article>
+  <section>
+    <h3 style="margin-top:0">Busiest knowledge bases</h3>
+    <ul>{% for k in qs.busiest %}<li><a href="/kbs/{{ k.id }}">{{ k.name }}</a>: {{ k.questions }} question{{ "" if k.questions == 1 else "s" }}</li>{% endfor %}</ul>
+    <p><a href="/usage">Full usage report</a> · <a href="/gaps?days=7">Unanswered questions</a></p>
+  </section>
+</div>
+{% else %}<p class="muted">No questions in the last 14 days. People ask on the <a href="{{ API_URL }}/chat" target="_blank" rel="noopener">chat page</a>.</p>{% endif %}
+
+{% if pins %}
+<h2>Local model versions</h2>
+<p class="muted">Each local model is pinned to the exact version it was tested with, so an upstream change can't swap it silently.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th>Model</th><th>Pinned</th><th>Installed</th><th></th></tr></thead>
+  <tbody>{% for p in pins %}<tr><td><code>{{ p.model }}</code></td><td><code>{{ p.pinned or "" }}</code></td>
+    <td><code>{{ p.installed or "" }}</code></td>
+    <td>{% if p.ok %}<span class="chip ok">matches</span>{% else %}<span class="chip bad">{{ p.problem }}</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+<h2>Content</h2>
+<div class="grid-cards">
+  {% for key, label, href in [("kbs","Knowledge bases","/kbs"), ("sources","Sources","/kbs"), ("documents","Documents","/kbs"),
+                              ("chunks","Active chunks","/kbs"), ("embeddings","Embeddings","/models" if is_platform_admin else "/kbs"),
+                              ("entities","Entities",None), ("wiki_pages","Wiki pages",None), ("principals","Users & groups",None)] %}
+  <div class="kpi"><span class="n">{{ "{:,}".format(counts[key]) }}</span>
+    <span class="l">{% if href %}<a href="{{ href }}">{{ label }}</a>{% else %}{{ label }}{% endif %}</span></div>
+  {% endfor %}
+</div>
+
+<div class="two-col">
+  <section>
+    <h2>Ingestion jobs</h2>
+    <div class="grid-cards">
+      {% for s in JOB_STATUSES %}
+      <div class="kpi"><span class="n">{{ jobs.get(s, 0) }}</span>
+        <span class="l"><a href="/jobs?status={{ s }}">{{ s|capitalize }}</a></span></div>
+      {% endfor %}
+    </div>
+    {% set job_items = [] %}{% for s in JOB_STATUSES %}{% set _ = job_items.append({"label": s|capitalize, "value": jobs.get(s, 0)}) %}{% endfor %}
+    {{ cat_bars(job_items, "Ingestion jobs") }}
+    <p class="muted">Jobs run in the ingestion worker (<code>docker compose up -d worker</code>); queued jobs wait for it.</p>
+    <h2>Unanswered questions</h2>
+    <p><a href="/gaps?days=7"><span class="chip {{ 'bad' if unanswered else 'ok' }}">{{ unanswered }}</span></a>
+      question{{ "" if unanswered == 1 else "s" }} went unanswered in the last 7 days. <a href="/gaps?days=7">Review</a></p>
+    <h2>Evaluations</h2>
+    {% for e in eval_latest %}{% set s = e.summary or {} %}
+    <div>
+      <a href="/evals/runs/{{ e.run_id }}">{{ e.name }}</a>
+      <span class="muted">{{ e.label }}{% if e.nightly %} · nightly{% endif %}</span>
+      {% if e.status == "running" %}<span class="chip warn">running</span>
+      {% elif e.status == "failed" %}<span class="chip bad">failed</span>
+      {% elif s.cases %}<span class="chip {{ 'ok' if s.passed == s.cases else '' }}">{{ s.passed }}/{{ s.cases }} passed</span>
+        {% if s.regressed %}<span class="chip bad">{{ s.regressed }} regressed since {{ s.compared_to }}</span>{% endif %}
+        {% if s.fixed %}<span class="chip ok">{{ s.fixed }} fixed</span>{% endif %}{% endif %}
+    </div>
+    {% else %}<p class="muted">No evaluation runs yet (<a href="/evals">Evaluations</a>).</p>{% endfor %}
+    <h2>Documents by status</h2>
+    {% for r in docs_by_status %}<span class="chip">{{ r.status }}: {{ r.n }}</span>{% else %}<p class="muted">No documents yet. Upload some from a knowledge base page.</p>{% endfor %}
+    {% if docs_by_status %}{% set doc_items = [] %}{% for r in docs_by_status %}{% set _ = doc_items.append({"label": r.status, "value": r.n}) %}{% endfor %}
+    {{ cat_bars(doc_items, "Documents") }}{% endif %}
+  </section>
+  <section>
+    {% if is_platform_admin %}<h2>Backups</h2>
+    {% if not last_backup %}
+      <p class="flash bad">No backup yet. <a href="/backups">Set up / run one</a></p>
+    {% else %}
+      <p>{% if last_backup.ok %}<span class="chip {{ 'bad' if last_backup.stale else 'ok' }}">{{ "out of date" if last_backup.stale else "OK" }}</span>{% else %}<span class="chip bad">last backup failed</span>{% endif %}
+        Last backup <code>{{ last_backup.name }}</code>{% if last_backup.age_hours is not none %}, {{ last_backup.age_hours }} h ago{% endif %}.
+        <a href="/backups">Details</a></p>
+    {% endif %}{% endif %}
+    <h2>Object storage (MinIO)</h2>
+    {% if store.error %}<p class="flash bad">{{ store.error }}</p>{% else %}
+    <p>{{ "{:,}".format(store.objects) }} file(s), {{ store.bytes|filesize }} for this tenant{% if store.capped %} (count capped){% endif %}.</p>
+    {% endif %}
+    <h2>Redis</h2>
+    {% if redis.ok %}
+    <p>Version {{ redis.version }} · {{ redis.used_memory }} used of {{ redis.maxmemory }} · policy <code>{{ redis.policy }}</code> ·
+       {{ redis["keys"] }} key(s) · {{ redis.hits }} hits / {{ redis.misses }} misses. <a href="/cache">Details</a></p>
+    {% else %}<p class="flash bad">{{ redis.error }}</p>{% endif %}
+  </section>
+</div>
+{% endblock %}

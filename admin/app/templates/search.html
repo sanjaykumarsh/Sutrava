@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Search test{% endblock %}
+{% block content %}
+<h1>Search test</h1>
+<p class="lead">Try retrieval the way the query API will do it: Gemini first, the local model as fallback, hybrid vector and keyword search.
+  <strong>The console ignores document permissions</strong>, so you see every document.</p>
+<form method="get" action="/search">
+  <fieldset class="inline-grid">
+    <label>Knowledge base
+      <select name="kb_id">{% for kb in kbs %}<option value="{{ kb.id }}" {% if kb.id == kb_id %}selected{% endif %}>{{ kb.name }}</option>{% endfor %}</select>
+    </label>
+    <label>Results <input type="number" name="k" min="1" max="50" value="{{ k }}"></label>
+  </fieldset>
+  <label>Question <input name="q" value="{{ q }}" placeholder="When is the next committee meeting?" required></label>
+  <label><input type="checkbox" name="force_local" value="true" {% if force_local %}checked{% endif %}> Force the local fallback model (to test fallback)</label>
+  <button type="submit">Search</button>
+</form>
+
+{% if search_error %}<div class="flash bad">{{ search_error }}</div>{% endif %}
+{% if outcome %}
+  <div class="decision">
+    Answered with <span class="chip ok">{{ outcome.model }}</span>
+    {% if outcome.models_used|length > 1 %}+ <span class="chip">{{ outcome.models_used[1:]|join(", ") }}</span> merged{% endif %}
+    in {{ outcome.ms }} ms.
+    {% if outcome.fallback_reason %}<br><strong>Fallback used:</strong> {{ outcome.fallback_reason }}{% endif %}
+    {% for n in outcome.notes %}<br>{{ n }}{% endfor %}
+  </div>
+  <p class="muted">Coverage: {{ outcome.coverage.total }} searchable chunk(s) in this knowledge base.</p>
+  {% for r in outcome.results %}
+    <div class="chunk-card">
+      <header>
+        <strong>{{ loop.index }}.</strong> <a href="/documents/{{ r.document_id }}">{{ r.title or r.external_id }}</a>
+        <span class="chip">score {{ "%.4f"|format(r.score) }}</span>
+        {% if r.vector_rank %}<span class="chip">vector #{{ r.vector_rank }}</span>{% endif %}
+        {% if r.keyword_rank %}<span class="chip">keyword #{{ r.keyword_rank }}</span>{% endif %}
+        {% if r.page_start %}<span class="chip">page {{ r.page_start }}</span>{% endif %}
+        {% if r.section_path %}<span class="chip">{{ r.section_path|join(" › ") }}</span>{% endif %}
+        {% if r.classification in ("confidential", "restricted") %}<span class="chip warn">{{ r.classification }}</span>{% endif %}
+      </header>
+      {% if r.also_in %}<p class="muted" style="margin:.3rem 0 0">Also in: {{ r.also_in|join(", ") }}</p>{% endif %}
+      <pre class="chunk">{{ r.content }}</pre>
+    </div>
+  {% else %}
+    <p class="muted">No results. If documents were uploaded recently, check that their jobs finished on the Jobs page.</p>
+  {% endfor %}
+{% endif %}
+{% endblock %}

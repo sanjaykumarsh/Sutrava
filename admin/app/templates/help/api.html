@@ -1,0 +1,151 @@
+{% extends "help/_layout.html" %}
+{% set help_page = "api" %}
+{% block help_body %}
+<p class="lead">Programs ask questions and add documents through the same API the chat page uses, at
+  <code>{{ API_URL }}</code>. Permissions apply exactly as they do for people.</p>
+
+<div class="cards">
+  <article>
+    <h3>Try it</h3>
+    <p><a href="{{ API_URL }}/docs" target="_blank" rel="noopener">Swagger UI</a> lists every endpoint with its
+      parameters, responses and errors. Click <strong>Authorize</strong>, paste a key, and run requests from the page.</p>
+  </article>
+  <article>
+    <h3>Generate a client</h3>
+    <p>The <a href="{{ API_URL }}/openapi.json" target="_blank" rel="noopener">OpenAPI schema</a> works with any
+      OpenAPI client generator.</p>
+  </article>
+  <article>
+    <h3>Ingest guide</h3>
+    <p>A step-by-step guide to uploading, polling, re-ingesting and deleting documents, with curl and Python
+      examples, is in the repository at <code>docs/api/ingest.md</code>.</p>
+  </article>
+</div>
+
+<h2>Authentication and scopes</h2>
+<ol>
+  <li>Create a key on <a href="/api-keys">API keys</a> (a tenant admin for their own tenant; a platform admin for the tenant
+    chosen in the switcher). The key works only inside that tenant. Choose the principal it acts as (for example
+    <code>service:hr-sync</code>) and its scopes.</li>
+  <li>Send it on every request: <code>Authorization: Bearer rag_…</code></li>
+</ol>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Scope</th><th>Console label</th><th>Allows</th></tr></thead>
+  <tbody>
+    <tr><td><code>query</code></td><td>ask questions</td><td>Chat, search, conversations, feedback, wiki, cited-document downloads</td></tr>
+    <tr><td><code>ingest</code></td><td>add &amp; delete documents</td><td>Upload, list, inspect, reprocess and delete documents</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Main endpoints</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Endpoint</th><th>Scope</th><th>Does</th></tr></thead>
+  <tbody>
+    <tr><td><code>POST /v1/chat</code></td><td>query</td><td>Ask a question; answer with citations (optionally streamed)</td></tr>
+    <tr><td><code>POST /v1/search</code></td><td>query</td><td>Retrieval only: the best-matching passages</td></tr>
+    <tr><td><code>GET /v1/conversations</code></td><td>query</td><td>The key's own conversations</td></tr>
+    <tr><td><code>GET /v1/me</code>, <code>GET /v1/knowledge-bases</code></td><td>any</td><td>Who the key acts as; what it can query</td></tr>
+    <tr><td><code>POST /v1/documents</code></td><td>ingest</td><td>Upload files, folders or .zip archives</td></tr>
+    <tr><td><code>GET /v1/documents</code>, <code>GET /v1/documents/{id}</code></td><td>ingest</td><td>Status of documents; one document's progress</td></tr>
+    <tr><td><code>POST /v1/documents/{id}/reprocess</code>, <code>DELETE /v1/documents/{id}</code></td><td>ingest</td><td>Process again; delete</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2>Examples</h2>
+<p>Ask a question:</p>
+<pre class="chunk">curl -s {{ API_URL }}/v1/chat -H "Authorization: Bearer $RAG_KEY" -H "Content-Type: application/json" \
+  -d '{"knowledge_base": "handbook", "question": "How many days of annual leave do new staff get?"}'</pre>
+<p>Upload a zipped folder, then check progress:</p>
+<pre class="chunk">curl -s {{ API_URL }}/v1/documents -H "Authorization: Bearer $RAG_KEY" \
+  -F knowledge_base=handbook -F acl=group:staff -F files=@Policies.zip
+
+curl -s "{{ API_URL }}/v1/documents?knowledge_base=handbook" -H "Authorization: Bearer $RAG_KEY"</pre>
+
+<h2>Saved filters</h2>
+<p>Each user can save named filters per knowledge base: folders (subfolders included) and/or tags. Filters are
+  private to their owner, and a filter only narrows: it never shows a document the user couldn't already read.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Endpoint</th><th>Does</th></tr></thead>
+  <tbody>
+    <tr><td><code>GET /v1/knowledge-bases/{kb}/folders</code></td><td>The folders and tags you can filter by</td></tr>
+    <tr><td><code>GET /v1/filters?knowledge_base=…</code></td><td>Your filters</td></tr>
+    <tr><td><code>POST /v1/filters</code>, <code>PUT /v1/filters/{id}</code>, <code>DELETE /v1/filters/{id}</code></td><td>Save, change, delete (at most 50 per knowledge base; 50 folders and 50 tags each; names up to 80 characters)</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Send <code>"filter"</code> (a filter's name or id) with <code>/v1/chat</code> or <code>/v1/search</code> to search
+  only its documents, or send <code>"folders"</code> and <code>"tags"</code> directly. The answer's
+  <code>search_scope</code> says which filter was used. Over MCP, <code>search</code> and <code>ask</code> take
+  <code>folders</code> and <code>tags</code>.</p>
+<pre class="chunk">curl -s {{ API_URL }}/v1/chat -H "Authorization: Bearer $RAG_KEY" -H "Content-Type: application/json" \
+  -d '{"knowledge_base": "handbook", "question": "When does the board meet?", "filter": "Board minutes"}'</pre>
+
+<h2>Show answers as screens (A2UI)</h2>
+<p>Apps that draw agent screens with <a href="https://a2ui.org" rel="noopener">A2UI</a> version 1.0 (its Lit, React,
+  Angular, Flutter or SwiftUI renderers, for example) can get answers as A2UI messages instead of text. Send
+  <code>"format": "a2ui"</code> with <code>/v1/chat</code>. The answer becomes one screen: the text as it is written,
+  which model answered, the cited sources as cards with an <strong>Open source</strong> button, and
+  <strong>Helpful</strong> / <strong>Not helpful</strong> buttons. It uses only A2UI's standard basic catalog, so a
+  renderer draws it without anything Sutrava-specific.</p>
+<ul>
+  <li>With <code>"stream": true</code> each A2UI message arrives as an <code>a2ui</code> server-sent event; without it the
+    reply is <code>{"conversation_id", "message_id", "messages": [...]}</code>.</li>
+  <li>Post what the renderer sends back when a button is pressed (its <code>action</code>, or an <code>error</code>) to
+    <code>POST /v1/a2ui/actions</code>. The reply holds the A2UI messages to draw next: a thank-you, or a new screen
+    with the cited passage. The same permissions apply as everywhere else: a source the key's user can't read
+    stays closed.</li>
+  <li>To ask a follow-up, read <code>/answer/conversation_id</code> from the screen's data model and send it as
+    <code>conversation_id</code>.</li>
+</ul>
+<p>Any key with the <code>query</code> scope can do this; there is nothing to switch on. The screen's layout is fixed by
+  Sutrava: text from documents and models only ever fills it in, and is shown as plain text (simple Markdown, no
+  links or images).</p>
+<pre class="chunk">curl -s {{ API_URL }}/v1/chat -H "Authorization: Bearer $RAG_KEY" -H "Content-Type: application/json" \
+  -d '{"knowledge_base": "handbook", "question": "How many days of annual leave do staff get?", "format": "a2ui"}'</pre>
+
+<h2>Connect AI tools (MCP)</h2>
+<p>AI tools such as Claude Code, Cursor and Claude Desktop can search and ask the knowledge bases through the Model
+  Context Protocol (MCP) at <code>{{ API_URL }}/mcp</code>. It answers on this PC, and also on the address in <code>PUBLIC_API_URL</code> when an admin has published the API.
+  They get three read-only tools: <code>list_knowledge_bases</code>, <code>search</code> (at most 10 passages) and
+  <code>ask</code> (an answer with citations).</p>
+<p><strong>What they can see.</strong> The AI tool's own model, usually a cloud model, reads whatever the tools return. So
+  MCP offers only documents <em>shared with everyone</em> (access <code>public</code>) whose classification the
+  knowledge base lets cloud models read: internal and public, never confidential or restricted, and nothing from a
+  knowledge base set to keep everything on this machine. Documents limited to groups or people are left out, even
+  with an admin's key. The knowledge graph and spreadsheet tables aren't used. The database enforces this, not the tool.</p>
+<ol>
+  <li>On the knowledge base's page, tick <strong>Available to AI tools over MCP</strong> (a tenant admin or platform admin).</li>
+  <li>Create a key on <a href="/api-keys">API keys</a> with the <code>query</code> scope. The chat sign-in cookie isn't accepted.</li>
+  <li>Add the server to the tool:</li>
+</ol>
+<p><strong>Claude Code</strong></p>
+<pre class="chunk">claude mcp add --transport http rag {{ API_URL }}/mcp --header "Authorization: Bearer $RAG_KEY"</pre>
+<p><strong>Cursor</strong> and other tools with HTTP support: add an MCP server with the URL
+  <code>{{ API_URL }}/mcp</code> and the header <code>Authorization: Bearer rag_…</code> in their MCP settings.</p>
+<p><strong>Claude Desktop</strong>: its custom connectors connect from Anthropic's cloud, which can't reach this PC. Use the
+  local <code>mcp-remote</code> bridge (needs Node.js) in <code>claude_desktop_config.json</code> instead:</p>
+<pre class="chunk">{
+  "mcpServers": {
+    "rag": {
+      "command": "npx",
+      "args": ["mcp-remote", "{{ API_URL }}/mcp", "--header", "Authorization: Bearer ${RAG_KEY}"],
+      "env": {"RAG_KEY": "rag_…"}
+    }
+  }
+}</pre>
+<p>MCP requests count towards the same per-minute limit as the API, and show in traces with the channel <code>mcp</code>.
+  <code>ask</code> saves a conversation for the key's user, like <code>/v1/chat</code>.</p>
+
+<h2>Limits and errors</h2>
+<ul>
+  <li>Requests are limited per principal per minute (<code>API_RATE_PER_MINUTE</code>, 30 by default); over it the API answers 429.</li>
+  <li>Each file may be up to <code>MAX_UPLOAD_MB</code> (100 MB by default).</li>
+  <li>Errors are JSON <code>{"detail": "…"}</code>: 401 bad key, 403 missing scope, 404 not found (or not permitted),
+    409 legal hold or wrong state, 413 too large, 422 invalid input.</li>
+</ul>
+{% endblock %}

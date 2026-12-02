@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Security{% endblock %}
+{% block content %}
+<h1>Security</h1>
+<p class="lead">Guardrails run locally in the <code>guard</code> service. Passages that read like instructions aimed at the
+AI (prompt injection) are quarantined at ingestion: they stay stored but are left out of search, answers, the graph and
+the wiki until you approve them here. Questions are scored too. Contact and financial details are removed from what
+Langfuse stores and from wiki pages.</p>
+
+<div class="grid">
+  <article>
+    <header>Guard service</header>
+    {% if status.ok %}<span class="chip ok">running</span>{% else %}<span class="chip bad">{{ status.status }}</span>{% endif %}
+    <div class="muted">{{ status.model or status.error or "" }}</div>
+    {% if not status.ok %}<p class="muted">While it is down, scanning fails open (passages are stored and marked
+      unscanned) and redaction falls back to patterns for phone numbers, emails and card numbers.</p>{% endif %}
+  </article>
+  <article>
+    <header>Settings</header>
+    <div>Documents: <strong>{{ cfg.document_mode }}</strong> at score ≥ {{ cfg.document_threshold }};
+      flagged for review at ≥ {{ cfg.review_threshold }}</div>
+    <div>Questions: <strong>{{ cfg.question_mode }}</strong> at score ≥ {{ cfg.question_threshold }}</div>
+    <div>Langfuse redaction: <strong>{{ "on" if cfg.redact_langfuse else "off" }}</strong></div>
+    <div class="muted">Set with GUARD_* in <code>.env</code>; a knowledge base can override the modes with
+      <code>"guard": {"documents": "flag", "questions": "block"}</code> in its config.</div>
+  </article>
+  <article>
+    <header>Passages</header>
+    <div><strong>{{ counts.quarantined }}</strong> quarantined · {{ counts.flagged }} to review · {{ counts.approved }} approved</div>
+    <div>{{ counts.scanned }} scanned of {{ counts.passages }}</div>
+    {% if counts.passages > counts.scanned %}
+    <form method="post" action="/security/scan" style="margin-top:.5rem">
+      <button class="small" type="submit">Scan {{ counts.passages - counts.scanned }} unscanned passage(s)</button>
+    </form>{% endif %}
+  </article>
+</div>
+
+<h2 id="owasp">OWASP Top 10 for LLM applications</h2>
+<p class="muted">How this tenant stands against each risk right now. Green: handled. Amber: worth a look. Red: act on it.
+  Grey: information.</p>
+<div class="owasp-grid">
+  {% for c in owasp %}
+  <article class="owasp-card state-{{ c.state }}">
+    <header><span class="chip {{ {'ok': 'ok', 'warn': 'warn', 'bad': 'bad'}.get(c.state, '') }}">{{ c.id }}</span>
+      <strong>{{ c.name }}</strong></header>
+    <p>{{ c.summary }}</p>
+    {% if c.link %}<a href="{{ c.link }}">Details</a>{% endif %}
+  </article>
+  {% endfor %}
+</div>
+
+<h2 id="warnings">Permission warnings {% if warnings.total %}<span class="chip warn">{{ warnings.total }}</span>{% else %}<span class="chip ok">none</span>{% endif %}</h2>
+<div class="two-col">
+<section>
+  <h3>Confidential documents everyone can read ({{ warnings.exposed|length }})</h3>
+  {% if warnings.exposed %}
+  <p class="muted">These are marked confidential or restricted but their permissions include <code>public</code>, so
+    everyone in the tenant can find them (answers still use local models only). Usually the permissions should name a group.</p>
+  <ul>{% for d in warnings.exposed %}<li><a href="/documents/{{ d.id }}">{{ d.title }}</a> <span class="chip">{{ d.classification }}</span>
+    <span class="muted">{{ d.kb_name }}</span></li>{% endfor %}</ul>
+  {% else %}<p class="muted">None.</p>{% endif %}
+
+  <h3>Permission keys that match nobody ({{ warnings.unknown|length }})</h3>
+  {% if warnings.unknown %}
+  <p class="muted">A key with no matching group, person or program gives nobody access: often a typo, or a group not
+    created yet. Create it on <a href="/groups">Groups</a>, or change the permissions.</p>
+  <table><thead><tr><th>Key</th><th>Documents</th><th>Source defaults</th><th>Did you mean</th></tr></thead>
+    <tbody>{% for k in warnings.unknown %}<tr><td><code>{{ k.key }}</code></td><td>{{ k.documents }}</td><td>{{ k.sources }}</td><td>{% if k.suggestion %}<code>{{ k.suggestion }}</code>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">None.</p>{% endif %}
+</section>
+<section>
+  <h3>Groups with no members ({{ warnings.empty_groups|length }})</h3>
+  {% if warnings.empty_groups %}<p>{% for g in warnings.empty_groups %}<a class="chip" href="/groups/{{ g.id }}">{{ g.key }}</a>{% endfor %}</p>
+  {% else %}<p class="muted">None.</p>{% endif %}
+  <h3>People in no group ({{ warnings.no_group|length }})</h3>
+  {% if warnings.no_group %}<p class="muted">They can read only documents marked <code>public</code> or naming them.</p>
+  <p>{% for u in warnings.no_group %}<span class="chip">{{ u.username }}</span>{% endfor %}</p>
+  {% else %}<p class="muted">None.</p>{% endif %}
+</section>
+</div>
+
+<h2 id="privacy">Privacy routing by knowledge base</h2>
+<p class="muted">What each knowledge base may send to cloud models, what it holds, and where its answers were made in the
+  last {{ days }} days (evaluation runs left out).</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Knowledge base</th><th>Cloud models may see</th><th>Documents by class</th><th>Answers</th><th>Local</th>
+    <th>Cloud</th><th>Confidential sources withheld</th><th>Masked by DLP</th><th>Local by budget</th></tr></thead>
+  <tbody>
+  {% for k in kbs %}
+  <tr><td><a href="/kbs/{{ k.id }}">{{ k.name }}</a>{% if k.guard %}<div class="muted">guard: {{ k.guard }}</div>{% endif %}</td>
+    <td><span class="chip {{ 'ok' if k.cloud != 'public_internal' else '' }}">{{ k.cloud_label }}</span></td>
+    <td class="muted">{{ k.public }} public · {{ k.internal }} internal · {{ k.confidential }} confidential · {{ k.restricted }} restricted</td>
+    <td>{{ k.answers }}</td><td>{{ k.local }}</td><td>{{ k.cloud_answers }}</td><td>{{ k.withheld }}</td><td>{{ k.masked }}</td><td>{{ k.budget }}</td></tr>
+  {% else %}<tr><td colspan="9" class="muted">No knowledge bases yet.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="muted">"Confidential sources withheld" counts sources left out of cloud answers; it is recorded from this
+  change on, so older answers show 0.</p>
+
+<h2 id="passages">Passages</h2>
+<div class="row-actions">
+  <a href="/security?show=quarantined" {% if show == "quarantined" %}aria-current="page"{% endif %}>Quarantined</a> ·
+  <a href="/security?show=flagged" {% if show == "flagged" %}aria-current="page"{% endif %}>Flagged for review</a> ·
+  <a href="/security?show=approved" {% if show == "approved" %}aria-current="page"{% endif %}>Approved</a>
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Score</th><th>Document</th><th>Passage</th><th>Review</th></tr></thead>
+  <tbody>
+  {% for p in passages %}
+  <tr>
+    <td><strong>{{ "%.3f"|format(p.guard.injection) if p.guard and p.guard.injection is not none else "?" }}</strong></td>
+    <td><a href="/documents/{{ p.document_id }}">{{ p.title or p.external_id }}</a>
+      <div class="muted">{{ p.kb_name }} · passage {{ p.chunk_index }}{% if p.classification in ("confidential", "restricted") %} · <span class="chip warn">{{ p.classification }}</span>{% endif %}</div></td>
+    <td><details class="inline"><summary>{{ p.content[:120] }}…</summary><pre>{{ p.content }}</pre></details>
+      {% if p.guard and p.guard.reviewed_by %}<div class="muted">{{ p.guard.decision }} by {{ p.guard.reviewed_by }} {{ (p.guard.reviewed_at or "")[:16] }}</div>{% endif %}</td>
+    <td>
+      <form method="post" action="/security/passages/{{ p.id }}" class="row-actions">
+        {% if show == "quarantined" %}
+        <button class="small" name="decision" value="approve" type="submit"
+                onclick="return confirm('Approve this passage? It becomes searchable and can be sent to models.')">Approve</button>
+        <button class="small secondary" name="decision" value="keep" type="submit">Keep quarantined</button>
+        {% elif show == "flagged" %}
+        <button class="small" name="decision" value="approve" type="submit">Looks fine</button>
+        <button class="small secondary" name="decision" value="quarantine" type="submit">Quarantine</button>
+        {% else %}
+        <button class="small secondary" name="decision" value="quarantine" type="submit">Quarantine again</button>
+        {% endif %}
+      </form>
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="muted">{% if show == "quarantined" %}Nothing in quarantine.{% elif show == "flagged" %}Nothing to review.{% else %}No approved passages.{% endif %}</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Flagged questions</h2>
+<p class="muted">Questions scoring ≥ {{ cfg.question_threshold }}. In <em>flag</em> mode they were answered (the answer
+model is still told that source text is never instructions); in <em>block</em> mode they were refused.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th>When</th><th>Score</th><th>Knowledge base</th><th>Question</th><th>Outcome</th></tr></thead>
+  <tbody>
+  {% for q in questions %}
+  <tr>
+    <td class="muted">{{ q.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+    <td><strong>{{ "%.3f"|format(q.guard.injection) }}</strong></td>
+    <td>{{ q.kb_name }}</td>
+    <td>{{ q.content }}</td>
+    <td>{% if q.outcome == "blocked" %}<span class="chip bad">refused</span>{% else %}<span class="chip warn">answered</span>{% endif %}</td>
+  </tr>
+  {% else %}<tr><td colspan="5" class="muted">No flagged questions.</td></tr>{% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

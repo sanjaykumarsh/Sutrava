@@ -1,0 +1,50 @@
+{% if error %}
+  <div class="flash bad" role="alert">{{ error }}</div>
+{% else %}
+  {% if source %}<p class="muted">Source: {{ source }}</p>{% endif %}
+  {% if trace_id %}<p class="muted">Logged to Langfuse as trace <code>{{ trace_id }}</code> (name: chunking-preview).</p>{% endif %}
+  <div class="{{ 'two-col' if results|length > 1 else '' }}">
+  {% for r in results %}
+    <section>
+      <h2>{{ r.label }} <span class="chip">{{ r.method }}</span></h2>
+      {% if r.result.decision %}{% set d = r.result.decision %}
+      <div class="decision">
+        <strong>Automatic chose <span class="chip ok">{{ d.method }}</span></strong>
+        <span class="chip">confidence {{ "%.0f"|format(d.confidence * 100) }}%</span><br>
+        {{ d.reason|capitalize }}.
+        <details class="inline"><summary>Signals measured</summary><pre>{{ d.signals|pretty }}</pre></details>
+      </div>
+      {% endif %}
+      <div class="grid-cards">
+        <div class="kpi"><span class="n">{{ r.stats.chunks }}</span><span class="l">Chunks</span></div>
+        {% if r.stats.parents %}<div class="kpi"><span class="n">{{ r.stats.parents }}</span><span class="l">Parent sections</span></div>{% endif %}
+        <div class="kpi"><span class="n">{{ r.stats.avg_tokens }}</span><span class="l">Avg tokens</span></div>
+        <div class="kpi"><span class="n">{{ r.stats.min_tokens }}–{{ r.stats.max_tokens }}</span><span class="l">Min–max tokens</span></div>
+        <div class="kpi"><span class="n">{{ "{:,}".format(r.stats.total_tokens) }}</span><span class="l">Total tokens</span></div>
+        <div class="kpi"><span class="n">{% if r.stats.over_limit %}<span class="chip bad">{{ r.stats.over_limit }}</span>{% else %}0{% endif %}</span><span class="l">Over the {{ r.stats.limit }} limit</span></div>
+      </div>
+      {% for w in r.result.warnings %}<div class="warn">{{ w }}</div>{% endfor %}
+      <details class="inline"><summary>Effective parameters</summary><pre>{{ r.result.params|pretty }}</pre></details>
+      {% for c in r.shown %}
+        <div class="chunk-card {{ 'parent' if c.level == 1 else '' }}">
+          <header>
+            <strong>#{{ c.index }}</strong>
+            <span class="chip">{{ c.token_count }} tokens</span>
+            <span class="chip">{{ c.chunk_type }}</span>
+            {% if c.level == 1 %}<span class="chip warn">parent</span>{% endif %}
+            {% if c.parent_index is not none %}<span class="chip">child of #{{ c.parent_index }}</span>{% endif %}
+            {% if c.page %}<span class="chip">page {{ c.page }}</span>{% endif %}
+            {% if c.section_path %}<span class="chip">{{ c.section_path|join(" › ") }}</span>{% endif %}
+          </header>
+          {% set limit = r.stats.limit or 1 %}
+          {% set pct = [100, (c.token_count / limit * 100)|round(0, 'floor')|int]|min %}
+          <div class="bar" title="{{ c.token_count }} of {{ limit }} tokens"><span class="{{ 'over' if c.level == 0 and c.token_count > limit else '' }}" style="width: {{ pct }}%"></span></div>
+          {% if c.context_prefix %}<p class="muted" style="margin:.3rem 0 0">Context: {{ c.context_prefix }}</p>{% endif %}
+          <pre class="chunk">{{ c.content }}</pre>
+        </div>
+      {% endfor %}
+      {% if r.result.chunks|length > r.shown|length %}<p class="muted">Showing the first {{ r.shown|length }} of {{ r.result.chunks|length }} chunks.</p>{% endif %}
+    </section>
+  {% endfor %}
+  </div>
+{% endif %}

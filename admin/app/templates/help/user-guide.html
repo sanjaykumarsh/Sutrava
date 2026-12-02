@@ -1,0 +1,7 @@
+{% extends "help/_layout.html" %}
+{% set help_page = "user-guide" %}
+{% block help_body %}
+<p class="note">This guide is for everyone who uses the chat page. Members can read it without the console at
+  <a href="{{ API_URL }}/help" target="_blank" rel="noopener">{{ API_URL }}/help</a>, which is also linked from the chat page.</p>
+{% include "help/_user_guide_body.html" %}
+{% endblock %}
